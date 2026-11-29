@@ -3,21 +3,18 @@
 # PG_MAJOR must match the major version in POSTGRES_IMAGE; change both together.
 ARG PG_MAJOR=18
 ARG PGVECTORSCALE_VERSION=0.9.0
-# Digest pins fix the base images, so PostgreSQL minor releases and Debian
-# security updates arrive only by bumping these digests. The pgdg extension
-# packages below are pinned too, but apt.postgresql.org keeps only recent
-# builds: a rebuild without a warm layer cache fails once a pinned version
-# leaves the index, and the fix is to bump that pin.
-# .github/workflows/postgres-image-bump.yml refreshes these pins weekly in a
-# pull request; merging it, or any change to this file or postgres-verify.sh,
-# republishes the image.
-ARG POSTGRES_IMAGE=postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+# The base images and the pgdg extension packages follow their current
+# releases on purpose. .github/workflows/postgres-image.yml rebuilds weekly
+# without the layer cache, verifies both platforms, and publishes only when the
+# installed packages changed, so PostgreSQL minor releases and Debian security
+# fixes arrive without anyone bumping a pin. Only the downloads Onebox must
+# trust (WAL-G, pgvector, pgvectorscale) are pinned, by checksum or commit.
+ARG POSTGRES_IMAGE=postgres:18-trixie
+ARG DEBIAN_IMAGE=debian:trixie-slim
 
 # Downloads and checksum checks run here so curl and unzip never enter the
-# final image.
-# The stage only downloads and checksums, so it runs on the build platform and
-# never needs emulation. TARGETARCH still selects the assets.
+# final image. The stage runs on the build platform and never needs emulation;
+# TARGETARCH still selects the assets.
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS fetch
 
 # The official releases have separate Linux binaries. This mapping is
@@ -91,12 +88,6 @@ FROM ${POSTGRES_IMAGE}
 ARG PG_MAJOR
 ARG TARGETARCH
 ARG PGVECTORSCALE_VERSION
-ARG POSTGIS_PACKAGE_VERSION=3.7.0+dfsg-2.pgdg13+1
-ARG PG_CRON_PACKAGE_VERSION=1.6.8-2.pgdg13+1
-ARG PGAUDIT_PACKAGE_VERSION=18.1-1.pgdg13+1
-ARG PG_REPACK_PACKAGE_VERSION=1.5.3-3.pgdg13+1
-ARG PG_PARTMAN_PACKAGE_VERSION=5.5.1-1.pgdg13+1
-ARG HYPOPG_PACKAGE_VERSION=1.4.5-2.pgdg13+1
 
 LABEL org.opencontainers.image.source="https://github.com/labstack/onebox" \
       org.opencontainers.image.description="PostgreSQL for Onebox-managed applications" \
@@ -114,12 +105,12 @@ RUN --mount=type=bind,from=fetch,source=/out/deb,target=/tmp/pgvectorscale \
     apt-mark hold locales && \
     apt-get install -y --no-install-recommends \
         ca-certificates \
-        postgresql-${PG_MAJOR}-postgis-3=${POSTGIS_PACKAGE_VERSION} \
-        postgresql-${PG_MAJOR}-cron=${PG_CRON_PACKAGE_VERSION} \
-        postgresql-${PG_MAJOR}-pgaudit=${PGAUDIT_PACKAGE_VERSION} \
-        postgresql-${PG_MAJOR}-repack=${PG_REPACK_PACKAGE_VERSION} \
-        postgresql-${PG_MAJOR}-partman=${PG_PARTMAN_PACKAGE_VERSION} \
-        postgresql-${PG_MAJOR}-hypopg=${HYPOPG_PACKAGE_VERSION} \
+        postgresql-${PG_MAJOR}-postgis-3 \
+        postgresql-${PG_MAJOR}-cron \
+        postgresql-${PG_MAJOR}-pgaudit \
+        postgresql-${PG_MAJOR}-repack \
+        postgresql-${PG_MAJOR}-partman \
+        postgresql-${PG_MAJOR}-hypopg \
         "/tmp/pgvectorscale/pgvectorscale-postgresql-${PG_MAJOR}_${PGVECTORSCALE_VERSION}-Linux_${TARGETARCH}.deb" && \
     grep -Fqx "default_version = '${PGVECTORSCALE_VERSION}'" \
         "/usr/share/postgresql/${PG_MAJOR}/extension/vectorscale.control" && \

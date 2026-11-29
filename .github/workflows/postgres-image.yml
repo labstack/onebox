@@ -7,13 +7,24 @@ on:
       - build/package/postgres.Dockerfile
       - build/package/postgres-verify.sh
       - .github/workflows/postgres-image.yml
+  # Weekly rebuild: the base image and pgdg packages are unpinned, so this is
+  # how PostgreSQL minor releases and security fixes reach hosts.
+  schedule:
+    - cron: "0 5 * * 1"
   workflow_dispatch:
 
 permissions: {}
 
+# Publishes queue rather than cancel each other partway.
 concurrency:
   group: postgres-18-image
-  cancel-in-progress: true
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/labstack/onebox-postgres
+  # Every run gets its own tags, so a weekly rebuild of the same commit never
+  # overwrites an earlier image and each one stays a rollback target.
+  RUN_TAG: 18-${{ github.sha }}-${{ github.run_id }}
 
 jobs:
   platform:
@@ -33,7 +44,7 @@ jobs:
       contents: read
       packages: write
     env:
-      CANDIDATE: ghcr.io/labstack/onebox-postgres:18-${{ github.sha }}-${{ matrix.arch }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -48,20 +59,27 @@ jobs:
       # The per-platform tag is a candidate only. Hosts pull
       # onebox-postgres:18, which the merge job moves after both platforms pass.
       - name: Build and publish platform candidate
+        id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: build/package/postgres.Dockerfile
           platforms: linux/${{ matrix.arch }}
           push: true
-          tags: ${{ env.CANDIDATE }}
+          tags: ${{ env.IMAGE }}:${{ env.RUN_TAG }}-${{ matrix.arch }}
           provenance: mode=max
           sbom: true
+          # A cached apt layer would hide every package update, so only a push
+          # (a Dockerfile change) reuses the cache. Scheduled and manual runs
+          # rebuild from scratch and still refresh the cache for the next push.
+          no-cache: ${{ github.event_name != 'push' }}
           cache-from: type=gha,scope=onebox-postgres-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=onebox-postgres-${{ matrix.arch }}
 
       - name: Verify exact published platform image
-        run: build/package/postgres-verify.sh "$CANDIDATE"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: build/package/postgres-verify.sh "$IMAGE@$DIGEST"
 
   publish:
     name: Publish PostgreSQL 18 image
@@ -79,9 +97,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Merge verified platforms into commit-addressed candidate
+      - name: Merge verified platforms into run-addressed candidate
         run: |
-          candidate="ghcr.io/labstack/onebox-postgres:18-${GITHUB_SHA}"
+          candidate="$IMAGE:$RUN_TAG"
           docker buildx imagetools create --tag "$candidate" "${candidate}-amd64" "${candidate}-arm64"
           # Promote only an index holding exactly the two verified platforms,
           # each at the digest its own runner tested.
@@ -102,8 +120,43 @@ jobs:
             fi
           done
 
+      # The SBOM lists every installed package and version per platform. A
+      # scheduled rebuild that changed none of them is not published: a new
+      # digest alone would restart Postgres on every host for nothing.
+      - name: Compare packages with the published image
+        id: compare
+        run: |
+          set -euo pipefail
+          packages() {
+            docker buildx imagetools inspect "$1" --format '{{json .SBOM}}' |
+              jq -r 'to_entries[] | .key as $platform | .value.SPDX.packages[] | "\($platform) \(.name) \(.versionInfo)"' |
+              sort -u
+          }
+          packages "$IMAGE:$RUN_TAG" > "$RUNNER_TEMP/new.txt"
+          if ! packages "$IMAGE:18" > "$RUNNER_TEMP/old.txt"; then
+            : > "$RUNNER_TEMP/old.txt"
+          fi
+          if [ ! -s "$RUNNER_TEMP/new.txt" ]; then
+            echo "::error::$IMAGE:$RUN_TAG has no SBOM package list"
+            exit 1
+          fi
+          if diff "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" > "$RUNNER_TEMP/diff.txt"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No package changed since the published $IMAGE:18." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "Package changes since the published $IMAGE:18:"
+              echo
+              echo '```diff'
+              grep -E '^[<>]' "$RUNNER_TEMP/diff.txt" | sed -e 's/^</-/' -e 's/^>/+/'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Promote tested manifest to PostgreSQL 18
-        run: docker buildx imagetools create --tag ghcr.io/labstack/onebox-postgres:18 "ghcr.io/labstack/onebox-postgres:18-${GITHUB_SHA}"
+        if: github.event_name != 'schedule' || steps.compare.outputs.changed == 'true'
+        run: docker buildx imagetools create --tag "$IMAGE:18" "$IMAGE:$RUN_TAG"
 
       - name: Verify public anonymous access
         env:

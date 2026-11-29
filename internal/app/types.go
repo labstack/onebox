@@ -52,6 +52,7 @@ type Spec struct {
 	Hooks         map[string]Command      `json:"hooks,omitempty" description:"Lifecycle commands keyed by seam: bootstrap, pre_release, post_release, or post_deploy."`
 	Checks        Checks                  `json:"checks,omitzero" description:"Assertions that must pass before a release becomes current unless marked advisory."`
 	Notifications map[string]Notification `json:"notifications,omitempty" description:"Named webhooks that receive selected operation and scheduled-job outcomes."`
+	GitHub        *GitHub                 `json:"github,omitempty" description:"Report deploys and rollbacks to a GitHub repository's deployments, so they show in its Environments tab and reach tools that read deployment statuses."`
 	Registries    map[string]Registry     `json:"registries,omitempty" description:"Named container registries and the environment variables holding their credentials."`
 	Proxy         Proxy                   `json:"proxy" description:"Ownership and configuration of the host ingress proxy."`
 
@@ -521,6 +522,15 @@ type Notification struct {
 	// SigningSecretEnv names a variable in the operator's environment, never
 	// the secret itself, so the project file stays safe to commit.
 	SigningSecretEnv string `json:"signing_secret_env,omitempty" description:"Local environment-variable name containing a Standard Webhooks signing secret (whsec_ followed by base64). When set, each request carries webhook-id, webhook-timestamp and webhook-signature headers, and a send is retried at most three times within 15 seconds on a network error, 429 or 5xx. Requires format JSON. A missing or malformed secret is a warning, never a blocked operation: the command does not send that notification, and a scheduled job keeps signing with the keys its last deploy wrote. Notifications are sent concurrently, so several dead receivers still cost one 15-second bound." example:"ONEBOX_WEBHOOK_SECRET"`
+}
+
+// GitHub names the repository deploys are reported to. The token stays in the
+// operator's environment: it is read where `ob` runs and never reaches a host,
+// so scheduled jobs and other host-fired work do not report.
+type GitHub struct {
+	Repository string `json:"repository" description:"GitHub repository, as owner/name, whose deployments record each deploy and rollback. Workload images whose org.opencontainers.image.source label names this repository are reported at their org.opencontainers.image.revision commit; when none does, the clean checkout's commit is reported if the checkout is a clone of this repository. Each image repository is reported in its own GitHub environment, named like production (shop-web); a configuration-only repository is named after the application." example:"labstack/shop"`
+	APIURL     string `json:"api_url,omitempty" description:"GitHub REST API base URL for GitHub Enterprise Server (https://HOST/api/v3) or GitHub Enterprise Cloud with data residency (https://api.SUBDOMAIN.ghe.com). Image source labels and checkout remotes are matched against the same host. Because the project file names the host, ob sends a token there only when the operator's environment confirms the same URL in ONEBOX_GITHUB_API_URL, and never sends it a github.com token: the token comes from tokenEnv, GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN, or gh auth token --hostname for that host." default:"https://api.github.com" example:"https://github.example.com/api/v3"`
+	TokenEnv   string `json:"token_env,omitempty" description:"Local environment-variable name containing a GitHub token with Deployments write access; it must contain GH or GITHUB and end in TOKEN, so a project file cannot name some other secret. When unset, GH_TOKEN, then GITHUB_TOKEN, then gh auth token is used. A missing token or a failed GitHub call is a warning, never a blocked operation." example:"GH_TOKEN"`
 }
 
 type Registry struct {

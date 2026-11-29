@@ -195,7 +195,7 @@ func (s *Service) PlanDeploy(ctx context.Context, _ PlanDeployRequest) (DeployPl
 	artifact := engine.Artifact{
 		ID: releaseID, App: lp.resolved.Name, Env: s.environment, CreatedAt: now,
 		GitSHA: gitSHA, ConfigHash: configDigest, HostState: hostState,
-		PinnedImages: pins, BuildImages: buildImagesFor(lp, s.images),
+		PinnedImages: pins, SourceCommits: planSourceCommits(ctx, lp, e, pins), BuildImages: buildImagesFor(lp, s.images),
 		SecretGeneration: secretGeneration,
 		RenderedCompose:  string(renderedRedacted),
 		Commands:         commands,

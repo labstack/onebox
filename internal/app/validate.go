@@ -205,6 +205,21 @@ func validateTopLevel(p *Spec) error {
 				"a signed notification sends the JSON payload; set format: JSON beside signingSecretEnv")
 		}
 	}
+	if p.GitHub != nil {
+		if err := gGitHubRepository.check("github.repository", p.GitHub.Repository); err != nil {
+			return err
+		}
+		if err := gHTTPURL.checkOptional("github.api_url", p.GitHub.APIURL); err != nil {
+			return err
+		}
+		if p.GitHub.APIURL != "" && !strings.HasPrefix(p.GitHub.APIURL, "https://") {
+			// The token travels in a header on every request.
+			return errf("project_invalid", "github.api_url", "", "%q must use https, because every request carries the token", p.GitHub.APIURL)
+		}
+		if err := gGitHubTokenEnv.checkOptional("github.token_env", p.GitHub.TokenEnv); err != nil {
+			return err
+		}
+	}
 	for _, name := range sortedKeys(p.Hooks) {
 		// A hook key is either a lifecycle seam the engine invokes, or the name
 		// of a declared job — `hooks: {migrate: {run: ...}}` replaces the command

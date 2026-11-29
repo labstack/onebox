@@ -46,6 +46,10 @@ type Options struct {
 	// GitSHA and ConfigHash ride into the journal and lock metadata.
 	GitSHA     string
 	ConfigHash string
+	// SourceCommits are the full commits this release ships, keyed by
+	// component. They ride on a deploy's start record so a later rollback can
+	// report what it restores.
+	SourceCommits map[string]string
 	// Approval fields are the exact plan-bound grant accepted by the canonical
 	// execution boundary. They ride on every deploy journal record.
 	ApprovalDigest string

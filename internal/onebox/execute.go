@@ -109,6 +109,9 @@ func (s *Service) Execute(ctx context.Context, request ExecuteRequest) (Operatio
 			result.EvidenceID = request.Plan.Operation.ReleaseID
 		})
 		result.NoOp = noOp
+		if err == nil && !noOp {
+			result.SourceCommits = request.Plan.Artifact.SourceCommits
+		}
 		return finish(err)
 	}
 	if request.Kind == KindJobRun {
@@ -158,11 +161,16 @@ func (s *Service) Execute(ctx context.Context, request ExecuteRequest) (Operatio
 	switch request.Kind {
 	case KindResume:
 		result.EvidenceID, err = e.ResumeWithJournalID(ctx)
+		result.SourceCommits = s.recordedSourceCommits(ctx, lp, e, result.EvidenceID)
 	case KindAbort:
 		result.EvidenceID, err = e.AbortWithJournalID(ctx, request.BreakMigrationGate)
+		result.SourceCommits = s.recordedSourceCommits(ctx, lp, e, result.EvidenceID)
 	case KindRollback:
 		result.EvidenceID, err = e.RollbackWithJournalID(ctx)
 		result.ReleaseID = result.EvidenceID
+		if err == nil {
+			result.SourceCommits = s.recordedSourceCommits(ctx, lp, e, result.ReleaseID)
+		}
 	case KindBootstrap:
 		result.ReleaseID = operationID
 		result.EvidenceID = operationID
@@ -446,6 +454,7 @@ func (s *Service) executeDeploy(
 		options.MigrationBackup = migrationBackupAudit
 		options.WorkloadPlans = engineWorkloadPlans(plan.Operation.Steps)
 		options.ExpectedProxyAction = plan.ProxyAction
+		options.SourceCommits = plan.Artifact.SourceCommits
 		if request.Approval != nil {
 			options.ApprovalDigest = request.Approval.ApprovalDigest
 			options.ApprovedBy = request.Approval.ApprovedBy
@@ -549,4 +558,19 @@ func verifyRemoteDeployBinding(ctx context.Context, e *engine.Engine, plan *Depl
 		return errors.New("live payload changed since plan — re-plan")
 	}
 	return nil
+}
+
+// recordedSourceCommits reads the commits a release's own deploy recorded, for
+// a project that reports to GitHub. It is provenance for reporting only: an
+// unreadable or malformed journal yields nothing and leaves the operation's
+// own result untouched.
+func (s *Service) recordedSourceCommits(ctx context.Context, lp *loadedProject, e *engine.Engine, releaseID string) map[string]string {
+	if lp.resolved.GitHub == nil || releaseID == "" {
+		return nil
+	}
+	commits, err := e.ReleaseSourceCommits(context.WithoutCancel(ctx), releaseID)
+	if err != nil {
+		return nil
+	}
+	return ValidSourceCommits(commits)
 }

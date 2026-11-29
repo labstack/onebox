@@ -593,11 +593,10 @@ func runMutation(cmd *cobra.Command, g *globalFlags, request onebox.ExecuteReque
 			structured.event(event)
 		}
 	}
-	result, err := operationsService(cmd, g).Execute(cmd.Context(), request)
+	result, err := executeAndReport(cmd.Context(), operationsService(cmd, g), cfg, g, request, verb)
 	if err == nil && result.NoOp && request.Kind == onebox.KindDeploy && structured == nil {
 		renderDeployNoOp(newUI(cmd, g), request.Plan.Artifact.HostState.CurrentRelease)
 	}
-	notifyOperationOutcome(cmd.Context(), cfg, g, verb, result, err)
 	if structured != nil {
 		if outputErr := structured.finish(&result, err); outputErr != nil {
 			if err == nil {
@@ -781,15 +780,14 @@ func runDeploy(cmd *cobra.Command, g *globalFlags, planFile, approvalFile, backu
 			approval = &grant
 		}
 	}
-	result, err := pl.svc.Execute(cmd.Context(), onebox.ExecuteRequest{
+	result, err := executeAndReport(cmd.Context(), pl.svc, pl.cfg, g, onebox.ExecuteRequest{
 		Kind: onebox.KindDeploy, Plan: &pl.plan, Approval: approval, BreakLock: breakLock,
 		NoRollback: g.NoRollback, Redeploy: redeploy,
-	})
+	}, "deploy")
 	if err == nil && result.NoOp {
 		renderDeployNoOp(pl.ui, pl.plan.Artifact.HostState.CurrentRelease)
 		return nil
 	}
-	notifyOperationOutcome(cmd.Context(), pl.cfg, g, "deploy", result, err)
 	return err
 }
 

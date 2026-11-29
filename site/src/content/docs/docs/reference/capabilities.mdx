@@ -39,6 +39,12 @@ This page is the reconciliation. Three states:
   published, and stops it only after the proxy has dropped it.
 - Locks, fencing, append-only journals, resume, abort, migration gates, status,
   audit, SOPS secrets, supporting services, proxy operations, notifications.
+- GitHub deployments for deploy, rollback, resume and abort, reported from
+  wherever `ob` runs with the operator's own token. The commit comes from each
+  workload image's OCI source and revision labels, or from a clean checkout of
+  a configuration-only repository, and is bound into the plan. See
+  [GitHub deployments](/docs/guides/github-deployments) and
+  [Deploy from GitHub Actions](/docs/guides/deploy-from-github-actions).
 - A canonical, versioned operation graph and one shared Go service for
   proposals, execution, structured events and operational memory. The CLI is an
   adapter over it. Observation is the engine's status snapshot, not a method on

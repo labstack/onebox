@@ -3,8 +3,10 @@ package journal
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/labstack/onebox/internal/transport"
 
@@ -301,5 +303,68 @@ func TestSummarizeMaintenanceRecordsAreNotDeployTerminals(t *testing.T) {
 	})
 	if s.Started || s.Finished || s.DeploySucceeded {
 		t.Fatalf("maintenance journal was reduced as a deployment: %+v", s)
+	}
+}
+
+func TestSourceCommitsRideOnlyOnADeployStart(t *testing.T) {
+	f := &transport.Fake{}
+	commits := map[string]string{"": "0123456789abcdef0123456789abcdef01234567"}
+	w := &Writer{T: f, Dir: Dir(app.Names{App: "sample", BasePath: app.DefaultBasePath}), DeployID: "R1", SourceCommits: commits}
+	for _, r := range []Record{{Phase: "deploy", Event: "start"}, {Phase: "release", Role: "web", Event: "result", Status: "ok"}} {
+		if err := w.Append(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(f.Commands[0], `"source_commits":{"":"0123456789abcdef0123456789abcdef01234567"}`) {
+		t.Fatalf("deploy start lacks source commits:\n%s", f.Commands[0])
+	}
+	if strings.Contains(f.Commands[1], "source_commits") {
+		t.Fatalf("a later record repeats source commits:\n%s", f.Commands[1])
+	}
+	s := Summarize([]Record{
+		{Phase: "deploy", Event: "start", SourceCommits: commits},
+		{Phase: "deploy", Event: "start", SourceCommits: map[string]string{"": "later"}},
+	})
+	if s.SourceCommits[""] != commits[""] {
+		t.Fatalf("summary keeps the first start's commits, got %v", s.SourceCommits)
+	}
+}
+
+func TestDefaultOperatorNamesWhoStartedTheRun(t *testing.T) {
+	host, _ := os.Hostname()
+	t.Setenv("USER", "deploy")
+	t.Setenv("ONEBOX_OPERATOR", "")
+	t.Setenv("GITHUB_ACTIONS", "")
+	if got := DefaultOperator(); got != "deploy@"+host {
+		t.Fatalf("local: %q", got)
+	}
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("GITHUB_ACTOR", "first")
+	t.Setenv("GITHUB_TRIGGERING_ACTOR", "vishr")
+	t.Setenv("GITHUB_RUN_ID", "42")
+	if got := DefaultOperator(); got != "vishr@"+host+" (github actions run 42)" {
+		t.Fatalf("actions: %q", got)
+	}
+	t.Setenv("ONEBOX_OPERATOR", "release-agent")
+	if got := DefaultOperator(); got != "release-agent" {
+		t.Fatalf("explicit: %q", got)
+	}
+	t.Setenv("ONEBOX_OPERATOR", "bad\nname")
+	if got := DefaultOperator(); got != "vishr@"+host+" (github actions run 42)" {
+		t.Fatalf("a control character is refused: %q", got)
+	}
+}
+
+func TestDefaultOperatorFitsAnApproval(t *testing.T) {
+	t.Setenv("ONEBOX_OPERATOR", strings.Repeat("é", 200))
+	if got := DefaultOperator(); len(got) > 128 || !utf8.ValidString(got) {
+		t.Fatalf("explicit operator: %d bytes, valid %t", len(got), utf8.ValidString(got))
+	}
+	t.Setenv("ONEBOX_OPERATOR", "")
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("GITHUB_TRIGGERING_ACTOR", strings.Repeat("a", 128))
+	t.Setenv("GITHUB_RUN_ID", strings.Repeat("9", 128))
+	if got := DefaultOperator(); len(got) > 256 {
+		t.Fatalf("actions operator is %d bytes", len(got))
 	}
 }

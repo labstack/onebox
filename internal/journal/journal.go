@@ -52,10 +52,15 @@ type Record struct {
 	// RollbackPolicySafe records that the interrupted deploy's own policy
 	// covers this effect even when it cannot prove a no-op result. Keeping this
 	// on the journal prevents a later config edit from weakening abort safety.
-	RollbackPolicySafe      bool                     `json:"rollback_policy_safe,omitempty"`
-	TS                      string                   `json:"ts"`
-	Operator                string                   `json:"operator,omitempty"`
-	GitSHA                  string                   `json:"git_sha,omitempty"`
+	RollbackPolicySafe bool   `json:"rollback_policy_safe,omitempty"`
+	TS                 string `json:"ts"`
+	Operator           string `json:"operator,omitempty"`
+	GitSHA             string `json:"git_sha,omitempty"`
+	// SourceCommits are the full commits a deploy shipped, keyed by component
+	// ("" for the whole application), recorded on its start. A rollback
+	// reports them to systems outside the host, which a short or dirty GitSHA
+	// cannot name.
+	SourceCommits           map[string]string        `json:"source_commits,omitempty"`
 	ConfigHash              string                   `json:"config_hash,omitempty"`
 	ApprovalDigest          string                   `json:"approval_digest,omitempty"`
 	ApprovalClass           string                   `json:"approval_class,omitempty"`
@@ -105,6 +110,7 @@ type Writer struct {
 	Epoch                   int
 	Operator                string
 	GitSHA                  string
+	SourceCommits           map[string]string
 	ConfigHash              string
 	ApprovalDigest          string
 	ApprovalClass           string
@@ -121,10 +127,50 @@ func Dir(n app.Names) string { return release.PathsFor(n).Base + "/journal" }
 
 func file(dir, id string) string { return dir + "/" + id + ".jsonl" }
 
+// DefaultOperator names who is running this operation, for journals, locks,
+// approvals and reports. ONEBOX_OPERATOR states it outright, for an agent or a
+// pipeline that knows better than the process does. In GitHub Actions the
+// account that started the run is the operator, not the runner's local user,
+// which is the same machine account for every run. Otherwise it is
+// user@host.
 func DefaultOperator() string {
-	user := os.Getenv("USER")
+	// An approval records the operator and refuses one over 256 bytes.
+	return truncateUTF8(defaultOperator(), 256)
+}
+
+func defaultOperator() string {
+	if v := operatorName(os.Getenv("ONEBOX_OPERATOR")); v != "" {
+		return v
+	}
 	host, _ := os.Hostname()
-	return user + "@" + host
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		// The triggering actor is who started this attempt; GITHUB_ACTOR
+		// stays the first run's on a re-run.
+		actor := operatorName(os.Getenv("GITHUB_TRIGGERING_ACTOR"))
+		if actor == "" {
+			actor = operatorName(os.Getenv("GITHUB_ACTOR"))
+		}
+		if actor != "" {
+			run := operatorName(os.Getenv("GITHUB_RUN_ID"))
+			if run != "" {
+				return actor + "@" + host + " (github actions run " + run + ")"
+			}
+			return actor + "@" + host + " (github actions)"
+		}
+	}
+	return os.Getenv("USER") + "@" + host
+}
+
+// operatorName keeps an externally supplied name printable and short: it is
+// written into durable evidence and printed to terminals.
+func operatorName(v string) string {
+	v = truncateUTF8(strings.TrimSpace(v), 128)
+	for _, c := range v {
+		if c < 0x20 || c == 0x7f {
+			return ""
+		}
+	}
+	return v
 }
 
 // Append writes one record with a sync — the journal survives a host crash
@@ -149,6 +195,9 @@ func (w *Writer) Append(ctx context.Context, r Record) error {
 	}
 	if r.ConfigHash == "" {
 		r.ConfigHash = w.ConfigHash
+	}
+	if r.Phase == "deploy" && r.Event == "start" && r.SourceCommits == nil {
+		r.SourceCommits = w.SourceCommits
 	}
 	// Durable authorization context belongs on deploy and manual-job starts (so
 	// a crash before the first protected step remains resumable) and on the
@@ -381,6 +430,7 @@ type Summary struct {
 	Done                    map[string]bool // "transfer", "migrate", "job:<service>", "hook:<name>", "release:<role>", DoneGateRecorded
 	Operator                string
 	GitSHA                  string
+	SourceCommits           map[string]string
 	StartedAt               string
 	MigrationBackupRequired bool
 	MigrationBackup         *MigrationBackupEvidence
@@ -501,7 +551,7 @@ func Summarize(recs []Record) Summary {
 				// operation's predecessor to itself, and abort and finalize both
 				// read this field as durable evidence of what came before.
 				if !s.Started {
-					s.Operator, s.GitSHA, s.StartedAt = r.Operator, r.GitSHA, r.TS
+					s.Operator, s.GitSHA, s.SourceCommits, s.StartedAt = r.Operator, r.GitSHA, r.SourceCommits, r.TS
 					if v, ok := strings.CutPrefix(r.Detail, "prev="); ok {
 						s.PrevRelease = v
 					}
@@ -572,3 +622,14 @@ func recordRollbackSafe(r Record) bool {
 }
 
 func q(s string) string { return shellquote.Quote(s) }
+
+// truncateUTF8 cuts s to at most n bytes without splitting a character.
+func truncateUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}

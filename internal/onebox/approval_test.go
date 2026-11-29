@@ -187,3 +187,26 @@ func TestApprovalRejectsUntrustedSourceAndUnsafeOperatorText(t *testing.T) {
 		t.Fatalf("terminal-control operator error = %v", err)
 	}
 }
+
+// A deploy from GitHub Actions passes the approval as a workflow_dispatch
+// input, and GitHub caps a dispatch's inputs at 65,535 characters in total.
+func TestAnApprovalFitsInAWorkflowDispatchInput(t *testing.T) {
+	base := time.Date(2026, 7, 13, 18, 0, 0, 0, time.UTC)
+	plan := sealedTestDeployPlan(t, base, base.Add(15*time.Minute))
+	createdAt, err := time.Parse(time.RFC3339Nano, plan.Operation.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The longest approver an approval accepts.
+	approval, err := NewApprovalGrant(&plan, nil, strings.Repeat("o", 256), createdAt.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.MarshalIndent(approval, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) > 8<<10 {
+		t.Fatalf("approval is %d bytes; keep it far below the 65,535-character dispatch limit", len(raw))
+	}
+}

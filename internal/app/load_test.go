@@ -1103,3 +1103,44 @@ spec:
 		t.Fatalf("error = %v, want a refusal at notifications.facet.format", err)
 	}
 }
+
+// The github block names the repository deploys are reported to; the token
+// stays a variable name, like every other credential in the project file.
+func TestGitHubProjectFile(t *testing.T) {
+	project := func(github string) []byte {
+		return []byte(`apiVersion: onebox.run/v1alpha2
+kind: Application
+metadata:
+  name: shop
+spec:
+  environments: {production: {server: root@203.0.113.10}}
+  workloads:
+    web: {image: nginx}
+  github: ` + github + `
+`)
+	}
+	spec, err := loadFixtureBytes(project(`{repository: labstack/shop, tokenEnv: SHOP_GH_TOKEN, apiUrl: "https://ghe.example.com/api/v3"}`), "ob.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.GitHub == nil || spec.GitHub.Repository != "labstack/shop" || spec.GitHub.TokenEnv != "SHOP_GH_TOKEN" || spec.GitHub.APIURL != "https://ghe.example.com/api/v3" {
+		t.Fatalf("github = %+v", spec.GitHub)
+	}
+	spec, err = loadFixtureBytes([]byte(strings.Replace(string(project(`{repository: x/y}`)), "  github: {repository: x/y}\n", "", 1)), "ob.yml")
+	if err != nil || spec.GitHub != nil {
+		t.Fatalf("absent block: github = %+v, err = %v", spec.GitHub, err)
+	}
+	for value, path := range map[string]string{
+		`{repository: shop}`:                                         "github.repository",
+		`{repository: "https://github.com/x/y"}`:                     "github.repository",
+		`{repository: x/y, tokenEnv: "not a name"}`:                  "github.tokenEnv",
+		`{tokenEnv: GH_TOKEN}`:                                       "repository",
+		`{repository: x/y, token: abc}`:                              "token",
+		`{repository: x/y, apiUrl: "http://ghe.example.com/api/v3"}`: "github.apiUrl",
+		`{repository: x/y, apiUrl: "ghe.example.com"}`:               "github.apiUrl",
+	} {
+		if _, err := loadFixtureBytes(project(value), "ob.yml"); err == nil || !strings.Contains(err.Error(), path) {
+			t.Fatalf("github: %s: error = %v, want a refusal naming %s", value, err, path)
+		}
+	}
+}

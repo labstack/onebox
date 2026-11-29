@@ -108,6 +108,9 @@ var (
 	gGitHubRepository = grammar{"GitHub repository", regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$`),
 		"owner/name, such as labstack/shop"}
 
+	gGitHubTokenEnv = grammar{"GitHub token variable", regexp.MustCompile(`^[A-Z0-9_]*(GH|GITHUB)[A-Z0-9_]*TOKEN$`),
+		"an upper-case variable name containing GH or GITHUB and ending in TOKEN, such as SHOP_GH_TOKEN"}
+
 	gRegistryUser = grammar{"registry username", regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@+-]*$`),
 		"a username of letters, digits and . _ @ + -"}
 

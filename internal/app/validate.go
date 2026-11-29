@@ -216,7 +216,7 @@ func validateTopLevel(p *Spec) error {
 			// The token travels in a header on every request.
 			return errf("project_invalid", "github.api_url", "", "%q must use https, because every request carries the token", p.GitHub.APIURL)
 		}
-		if err := gEnvName.checkOptional("github.token_env", p.GitHub.TokenEnv); err != nil {
+		if err := gGitHubTokenEnv.checkOptional("github.token_env", p.GitHub.TokenEnv); err != nil {
 			return err
 		}
 	}

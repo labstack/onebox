@@ -33,10 +33,19 @@ started, report nothing.
 `ob` reports the same way from a terminal, an agent or a
 [GitHub Actions workflow](/docs/guides/deploy-from-github-actions). For GitHub
 Enterprise, set `apiUrl` to the API base, such as
-`https://github.example.com/api/v3` or `https://api.acme.ghe.com`. A
-github.com token is never sent there: `ob` uses `tokenEnv`, then
-`GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, or the token `gh` holds for
-that host.
+`https://github.example.com/api/v3` or `https://api.acme.ghe.com`, and confirm
+it in your own environment with the same URL:
+
+```sh
+export ONEBOX_GITHUB_API_URL=https://github.example.com/api/v3
+```
+
+A project file names the host, so without that confirmation `ob` sends no
+token there. A github.com token is never sent to it either: `ob` uses
+`tokenEnv`, then `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, or the token
+`gh` holds for that host. For the same reason `tokenEnv` must name a GitHub
+token variable, containing `GH` or `GITHUB` and ending in `TOKEN`, such as
+`SHOP_GH_TOKEN`.
 
 ## The token stays where `ob` runs
 

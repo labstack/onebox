@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -320,20 +321,39 @@ func (c *Client) post(ctx context.Context, method, token, path string, body []by
 	return retryNever, nil
 }
 
+// TokenEnvPattern is the shape a github.tokenEnv name must have: a GitHub
+// token variable, such as SHOP_GH_TOKEN. The project file names the variable,
+// so the pattern keeps it from naming some other secret to send.
+var TokenEnvPattern = regexp.MustCompile(`^[A-Z0-9_]*(GH|GITHUB)[A-Z0-9_]*TOKEN$`)
+
+// ConfirmAPIURLEnv is the operator's confirmation of a non-default API host.
+// The project file names the host, so a token is sent there only when the
+// operator's own environment names the same URL.
+const ConfirmAPIURLEnv = "ONEBOX_GITHUB_API_URL"
+
 // ResolveToken finds the operator's token for the API at apiURL ("" is
 // api.github.com). For github.com it is the variable named by tokenEnv,
 // otherwise GH_TOKEN, GITHUB_TOKEN, then `gh auth token`.
 //
-// Any other host is named by the project file, so it never receives a
-// github.com token: there it is tokenEnv (which may not name GH_TOKEN or
-// GITHUB_TOKEN), otherwise GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN, then
+// Any other host is named by the project file, so it needs the operator's
+// confirmation in ONEBOX_GITHUB_API_URL and never receives a github.com
+// token: there it is tokenEnv (which may not name GH_TOKEN or GITHUB_TOKEN),
+// otherwise GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN, then
 // `gh auth token --hostname HOST`, which gh answers only with that host's
 // token. Errors describe where it looked, never a value.
 func ResolveToken(ctx context.Context, tokenEnv, apiURL string) (string, error) {
 	host := WebHost(apiURL)
-	public := host == "github.com"
+	public := apiURL == "" || strings.TrimSuffix(apiURL, "/") == DefaultBaseURL
+	if !public {
+		if strings.TrimSuffix(strings.TrimSpace(os.Getenv(ConfirmAPIURLEnv)), "/") != strings.TrimSuffix(apiURL, "/") {
+			return "", fmt.Errorf("github.apiUrl %s is set by the project file; confirm it by exporting %s=%s", apiURL, ConfirmAPIURLEnv, apiURL)
+		}
+	}
 	if tokenEnv != "" {
-		if !public && (tokenEnv == "GH_TOKEN" || tokenEnv == "GITHUB_TOKEN") {
+		if !TokenEnvPattern.MatchString(tokenEnv) {
+			return "", fmt.Errorf("github.tokenEnv %s is not a GitHub token variable; its name must contain GH or GITHUB and end in TOKEN", tokenEnv)
+		}
+		if !public && (strings.EqualFold(tokenEnv, "GH_TOKEN") || strings.EqualFold(tokenEnv, "GITHUB_TOKEN")) {
 			return "", fmt.Errorf("github.tokenEnv %s holds a github.com token and is never sent to %s; name a variable holding a token for that host", tokenEnv, host)
 		}
 		if v := strings.TrimSpace(os.Getenv(tokenEnv)); v != "" {

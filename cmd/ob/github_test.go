@@ -51,14 +51,14 @@ func fakeGitHubAPI(t *testing.T) *[]recordedCall {
 	saved := githubAPIBase
 	githubAPIBase = server.URL
 	t.Cleanup(func() { githubAPIBase = saved })
-	t.Setenv("ONEBOX_TEST_GH", "token")
+	t.Setenv("ONEBOX_TEST_GH_TOKEN", "token")
 	return calls
 }
 
 func githubConfig() *app.Resolved {
 	cfg := &app.Resolved{Spec: &app.Spec{}}
 	cfg.Name = "shop"
-	cfg.GitHub = &app.GitHub{Repository: "labstack/shop", TokenEnv: "ONEBOX_TEST_GH"}
+	cfg.GitHub = &app.GitHub{Repository: "labstack/shop", TokenEnv: "ONEBOX_TEST_GH_TOKEN"}
 	return cfg
 }
 

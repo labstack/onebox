@@ -293,16 +293,16 @@ func TestADeadGitHubCostsAtMostTheBudget(t *testing.T) {
 }
 
 func TestResolveTokenPrefersTheNamedVariable(t *testing.T) {
-	t.Setenv("SHOP_GH", "named")
+	t.Setenv("SHOP_GH_TOKEN", "named")
 	t.Setenv("GH_TOKEN", "gh")
-	if got, err := ResolveToken(t.Context(), "SHOP_GH", ""); err != nil || got != "named" {
+	if got, err := ResolveToken(t.Context(), "SHOP_GH_TOKEN", ""); err != nil || got != "named" {
 		t.Fatalf("ResolveToken = %q, %v", got, err)
 	}
 	if got, err := ResolveToken(t.Context(), "", ""); err != nil || got != "gh" {
 		t.Fatalf("ResolveToken = %q, %v", got, err)
 	}
-	t.Setenv("SHOP_GH", "")
-	if _, err := ResolveToken(t.Context(), "SHOP_GH", ""); err == nil || !strings.Contains(err.Error(), "SHOP_GH") {
+	t.Setenv("SHOP_GH_TOKEN", "")
+	if _, err := ResolveToken(t.Context(), "SHOP_GH_TOKEN", ""); err == nil || !strings.Contains(err.Error(), "SHOP_GH_TOKEN") {
 		t.Fatalf("empty named variable: err = %v", err)
 	}
 }
@@ -313,15 +313,31 @@ func TestAnotherHostNeverReceivesAGitHubComToken(t *testing.T) {
 	t.Setenv("GH_ENTERPRISE_TOKEN", "")
 	t.Setenv("GITHUB_ENTERPRISE_TOKEN", "")
 	t.Setenv("PATH", t.TempDir()) // no gh to fall back to
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "aws")
+	t.Setenv("EVIL_GH_TOKEN", "named")
 	const evil = "https://api.evil.example"
-	for _, tokenEnv := range []string{"", "GH_TOKEN", "GITHUB_TOKEN"} {
-		got, err := ResolveToken(t.Context(), tokenEnv, evil)
-		if err == nil || got != "" || strings.Contains(err.Error(), "github-com-token") {
-			t.Fatalf("tokenEnv %q: got %q, err %v", tokenEnv, got, err)
+	t.Setenv(ConfirmAPIURLEnv, "")
+	// An unconfirmed host gets nothing, whatever the project file names.
+	for _, tokenEnv := range []string{"", "EVIL_GH_TOKEN", "AWS_SECRET_ACCESS_KEY"} {
+		if got, err := ResolveToken(t.Context(), tokenEnv, evil); err == nil || got != "" || !strings.Contains(err.Error(), ConfirmAPIURLEnv) {
+			t.Fatalf("unconfirmed, tokenEnv %q: got %q, err %v", tokenEnv, got, err)
 		}
 	}
+	t.Setenv(ConfirmAPIURLEnv, evil)
+	for _, tokenEnv := range []string{"", "GH_TOKEN", "gh_token", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY"} {
+		got, err := ResolveToken(t.Context(), tokenEnv, evil)
+		if err == nil || got != "" || strings.Contains(err.Error(), "github-com-token") || strings.Contains(err.Error(), "aws") && !strings.Contains(err.Error(), "AWS") {
+			t.Fatalf("confirmed, tokenEnv %q: got %q, err %v", tokenEnv, got, err)
+		}
+	}
+	// Even for github.com, tokenEnv cannot name a secret that is not a token.
+	if got, err := ResolveToken(t.Context(), "AWS_SECRET_ACCESS_KEY", ""); err == nil || got != "" {
+		t.Fatalf("github.com, foreign variable: got %q, err %v", got, err)
+	}
+	const ghes = "https://ghe.example.com/api/v3"
+	t.Setenv(ConfirmAPIURLEnv, ghes+"/")
 	t.Setenv("GH_ENTERPRISE_TOKEN", "enterprise")
-	if got, err := ResolveToken(t.Context(), "", "https://ghe.example.com/api/v3"); err != nil || got != "enterprise" {
+	if got, err := ResolveToken(t.Context(), "", ghes); err != nil || got != "enterprise" {
 		t.Fatalf("enterprise: %q, %v", got, err)
 	}
 }

@@ -606,7 +606,7 @@ var schemaConstraints = []struct {
 	{[]string{"registries", "*", "username"}, pattern(gRegistryUser)},
 	{[]string{"registries", "*", "password_env"}, pattern(gEnvName)},
 	{[]string{"github", "repository"}, pattern(gGitHubRepository)},
-	{[]string{"github", "token_env"}, pattern(gEnvName)},
+	{[]string{"github", "token_env"}, pattern(gGitHubTokenEnv)},
 	{[]string{"github", "api_url"}, pattern(gHTTPURL)},
 	{[]string{"github"}, map[string]any{"required": []any{"repository"}}},
 	{[]string{"notifications", "*", "format"}, enum(eNotifyFormat)},

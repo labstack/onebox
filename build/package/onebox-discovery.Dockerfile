@@ -8,7 +8,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/onebox-discovery ./cmd/onebox-discovery
 COPY internal/discovery ./internal/discovery
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+# Modules stay in the layer above so a CI layer-cache hit skips downloads;
+# the build cache mount only speeds up local rebuilds.
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" -o /out/onebox-discovery ./cmd/onebox-discovery
 
 FROM scratch

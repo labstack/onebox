@@ -47,7 +47,11 @@ type Artifact struct {
 	// digest *after* the render, so re-rendering with the pins produces a
 	// different document than the one this plan bound. Execution reloads with
 	// these and applies the pins afterwards, exactly as planning did.
-	BuildImages      map[string]string `json:"build_images,omitempty"`
+	BuildImages map[string]string `json:"build_images,omitempty"`
+	// SourceCommits are the full commits this release ships, keyed by
+	// component, for reporting outside the host. Planned only for a project
+	// that reports to GitHub; see onebox.sourceCommits.
+	SourceCommits    map[string]string `json:"source_commits,omitempty"`
 	SecretGeneration string            `json:"secret_generation,omitempty"`
 	RenderedCompose  string            `json:"rendered_compose"`
 	Commands         []string          `json:"commands"`

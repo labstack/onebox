@@ -392,10 +392,15 @@ type OperationResult struct {
 	ReleaseID string          `json:"release_id,omitempty"`
 	// EvidenceID is the engine's release/journal correlation key, not a claim
 	// that a journal append completed. An early failure may leave no evidence.
-	EvidenceID                    string                     `json:"evidence_id,omitempty"`
-	StartedAt                     string                     `json:"started_at"`
-	FinishedAt                    string                     `json:"finished_at"`
-	NoOp                          bool                       `json:"no_op,omitempty"`
+	EvidenceID string `json:"evidence_id,omitempty"`
+	StartedAt  string `json:"started_at"`
+	FinishedAt string `json:"finished_at"`
+	NoOp       bool   `json:"no_op,omitempty"`
+	// SourceCommits are the full commits of the release the operation acted
+	// on, keyed by component: the plan's for a successful deploy, the
+	// restored release's for a rollback, and the interrupted deploy's for a
+	// resume or abort. Empty when they are unknown.
+	SourceCommits                 map[string]string          `json:"source_commits,omitempty"`
 	ApprovalDigest                string                     `json:"approval_digest,omitempty"`
 	BackupReportDigest            string                     `json:"backup_report_digest,omitempty"`
 	MigrationBackupOverrideDigest string                     `json:"migration_backup_override_digest,omitempty"`

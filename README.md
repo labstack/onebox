@@ -43,6 +43,7 @@ the exact plan you reviewed.
 | Host access | Agentless SSH, key authentication, and mandatory `known_hosts` verification. An optional one-hop jump host reaches private targets, with both hops verified and the agent never forwarded. |
 | Runtime ownership | Generated Compose stays inspectable with `ob preview` and can be taken over permanently with `ob eject`. |
 | Automation | Human output, JSON envelopes, and NDJSON event streams come from the same lifecycle service. |
+| GitHub | Deploys, rollbacks, resumes and aborts are reported to GitHub deployments at the commit each image was built from, whether `ob` runs on a laptop, an agent or a GitHub Actions runner. |
 
 Workload reconciliation is automatic; it needs no selection flag. Onebox
 fingerprints the effective runtime contract, including the rendered service,
@@ -189,8 +190,10 @@ for agents.
 - **Operate:** [databases](https://onebox.run/docs/guides/databases),
   [backups](https://onebox.run/docs/guides/backups),
   [migrations](https://onebox.run/docs/guides/migrations),
-  [secrets](https://onebox.run/docs/guides/secrets), and
-  [rollback](https://onebox.run/docs/guides/rollback)
+  [secrets](https://onebox.run/docs/guides/secrets),
+  [rollback](https://onebox.run/docs/guides/rollback),
+  [GitHub deployments](https://onebox.run/docs/guides/github-deployments), and
+  [deploying from GitHub Actions](https://onebox.run/docs/guides/deploy-from-github-actions)
 - **Reference:** [project file](https://onebox.run/docs/reference/project-file),
   [CLI](https://onebox.run/docs/reference/cli),
   [errors](https://onebox.run/docs/reference/errors), and

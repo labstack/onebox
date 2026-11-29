@@ -605,6 +605,10 @@ var schemaConstraints = []struct {
 	{[]string{"registries", "*", "server"}, pattern(gRegistryHost)},
 	{[]string{"registries", "*", "username"}, pattern(gRegistryUser)},
 	{[]string{"registries", "*", "password_env"}, pattern(gEnvName)},
+	{[]string{"github", "repository"}, pattern(gGitHubRepository)},
+	{[]string{"github", "token_env"}, pattern(gEnvName)},
+	{[]string{"github", "api_url"}, pattern(gHTTPURL)},
+	{[]string{"github"}, map[string]any{"required": []any{"repository"}}},
 	{[]string{"notifications", "*", "format"}, enum(eNotifyFormat)},
 	{[]string{"notifications", "*", "signing_secret_env"}, pattern(gEnvName)},
 	// Format defaults to text, so a signed notification has to say JSON.

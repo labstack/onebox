@@ -105,6 +105,9 @@ var (
 	gRegistryHost = grammar{"registry server", regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?(/[A-Za-z0-9._/-]*)?$`),
 		"a host with an optional port and path, such as ghcr.io or registry.example.com:5000"}
 
+	gGitHubRepository = grammar{"GitHub repository", regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$`),
+		"owner/name, such as labstack/shop"}
+
 	gRegistryUser = grammar{"registry username", regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@+-]*$`),
 		"a username of letters, digits and . _ @ + -"}
 

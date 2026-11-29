@@ -496,6 +496,7 @@ func TestDeployEmitsVerificationAndActivationProgress(t *testing.T) {
 		t.Fatalf("deploy: %v", err)
 	}
 	want := []string{
+		"release:started:",
 		"verification:started:",
 		"verification:succeeded:",
 		"activation:started:",

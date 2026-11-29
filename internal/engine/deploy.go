@@ -160,7 +160,7 @@ func (e *Engine) deployCore(ctx context.Context, releaseID, localStagingDir stri
 
 	jw := &journal.Writer{
 		T: e.T, Dir: journal.Dir(e.names()), DeployID: releaseID, Epoch: epoch,
-		Operator: journal.DefaultOperator(), GitSHA: e.Opts.GitSHA, ConfigHash: e.Opts.ConfigHash,
+		Operator: journal.DefaultOperator(), GitSHA: e.Opts.GitSHA, SourceCommits: e.Opts.SourceCommits, ConfigHash: e.Opts.ConfigHash,
 		ApprovalDigest: e.Opts.ApprovalDigest, ApprovalClass: e.Opts.ApprovalClass,
 		ApprovedBy: e.Opts.ApprovedBy, ApprovalSource: e.Opts.ApprovalSource,
 		AllowUnknownMigration:   e.Opts.AllowUnknownMigration,
@@ -176,6 +176,11 @@ func (e *Engine) deployCore(ctx context.Context, releaseID, localStagingDir stri
 	if err := jw.Append(ctx, journal.Record{Phase: "deploy", Event: "start", Detail: "prev=" + prev}); err != nil {
 		return fmt.Errorf("journal deploy start: %w", err)
 	}
+	// The first point at which this deploy is on the host's record: the lock,
+	// preconditions and preflight have passed. Reporters that announce a
+	// deploy outside the host start here, so a refused deploy is never
+	// announced.
+	e.progress("release", "started", "")
 	if done == nil {
 		// Persist a safe baseline before transfer. If the runner dies during
 		// upload, no rollback-relevant effect could have started yet; later

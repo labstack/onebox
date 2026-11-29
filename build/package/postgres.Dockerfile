@@ -1,15 +1,22 @@
 # syntax=docker/dockerfile:1
 
+# PG_MAJOR must match the major version in POSTGRES_IMAGE; change both together.
 ARG PG_MAJOR=18
-# Digest pins make every rebuild reproducible. Bump the digest to take a new
-# PostgreSQL minor release or Debian security update; this workflow rebuilds
-# only when this file changes.
+ARG PGVECTORSCALE_VERSION=0.9.0
+# Digest pins fix the base images, so PostgreSQL minor releases and Debian
+# security updates arrive only by bumping these digests. The pgdg extension
+# packages below are pinned too, but apt.postgresql.org keeps only recent
+# builds: a rebuild without a warm layer cache fails once a pinned version
+# leaves the index, and the fix is to bump that pin. The workflow runs only
+# when this file changes.
 ARG POSTGRES_IMAGE=postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Downloads and checksum checks run here so curl and unzip never enter the
 # final image.
-FROM ${DEBIAN_IMAGE} AS fetch
+# The stage only downloads and checksums, so it runs on the build platform and
+# never needs emulation. TARGETARCH still selects the assets.
+FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS fetch
 
 # The official releases have separate Linux binaries. This mapping is
 # build-time only: Buildx selects TARGETARCH and the resulting multi-arch image
@@ -21,7 +28,7 @@ ARG WALG_VERSION=v3.0.8
 ARG WALG_AMD64_SHA256=f30544c5ce93cf83b87578e3c4a2e9c0e0ffc3d160ef89ecddaf75f397d98deb
 ARG WALG_ARM64_SHA256=794d1a81f0c27825a1603bd39c0f2cf5dd8bed7cc36b598ca05d8d963c3d5fcf
 ARG PGVECTORSCALE_COMMIT=c66cae4b621664b68546587da9fafd80b791e643
-ARG PGVECTORSCALE_VERSION=0.9.0
+ARG PGVECTORSCALE_VERSION
 ARG PGVECTORSCALE_AMD64_SHA256=7a5450b81a7403ca20ff5e5a2f81aa13c81795ddd1fdfe9b986c42c48b12ed67
 ARG PGVECTORSCALE_ARM64_SHA256=8d0916df999f082ceb3d019bdfa72f5df395c31b152f7906de59e429ee11edc7
 RUN apt-get update && \
@@ -52,9 +59,11 @@ RUN apt-get update && \
     echo "df34f0384d53261f4dc47b3d834a13b570f177b8ab1c8a00266a98f30de2e117  /out/doc/pgvectorscale/LICENSE" | sha256sum -c - && \
     echo "4e204f7b0aa175af0a3b38c3bc56852954adf0110e25babe94eab6e35eeef114  /out/doc/pgvectorscale/NOTICE" | sha256sum -c -
 
-# pgvector compiles against the same server image it ships in. Only the
-# installed files are copied out, so the final image never contains a
-# compiler, binutils, or server headers.
+# pgvector compiles against the same server image it ships in. Only the files
+# `make install` produces are copied out: the library, its LLVM bitcode, SQL
+# scripts, and pgvector's own headers (which other extensions build against).
+# The compiler, binutils, clang/LLVM, and postgresql-server-dev never reach the
+# final image.
 FROM ${POSTGRES_IMAGE} AS pgvector-build
 
 ARG PG_MAJOR
@@ -79,7 +88,7 @@ FROM ${POSTGRES_IMAGE}
 
 ARG PG_MAJOR
 ARG TARGETARCH
-ARG PGVECTORSCALE_VERSION=0.9.0
+ARG PGVECTORSCALE_VERSION
 ARG POSTGIS_PACKAGE_VERSION=3.7.0+dfsg-2.pgdg13+1
 ARG PG_CRON_PACKAGE_VERSION=1.6.8-2.pgdg13+1
 ARG PGAUDIT_PACKAGE_VERSION=18.1-1.pgdg13+1

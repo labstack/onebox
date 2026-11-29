@@ -70,7 +70,9 @@ jobs:
             -c cron.database_name=postgres \
             -c cron.use_background_workers=on
           for attempt in $(seq 1 60); do
-            if docker exec "$container" pg_isready -U postgres -d postgres >/dev/null 2>&1; then
+            # The entrypoint init server listens only on the Unix socket; TCP
+            # answers only once the real server is up.
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then
               break
             fi
             if [ "$attempt" -eq 60 ]; then
@@ -106,8 +108,8 @@ jobs:
           docker exec "$container" wal-g --version
           # WAL-G reaches object storage over TLS and needs the CA bundle.
           docker exec "$container" test -s /etc/ssl/certs/ca-certificates.crt
-          # Build tools belong to the pgvector-build stage only.
-          if docker exec "$container" sh -c 'command -v gcc || command -v cc || command -v make || command -v ld || command -v curl'; then
+          # Build tools belong to the pgvector-build and fetch stages only.
+          if docker exec "$container" sh -c 'for tool in gcc cc clang make ld llvm-config curl unzip; do command -v "$tool" && exit 0; done; ls -d /usr/lib/llvm-*/bin/clang 2>/dev/null && exit 0; exit 1'; then
             echo "::error::build tools leaked into the final image"
             exit 1
           fi
@@ -132,7 +134,24 @@ jobs:
         run: |
           candidate="ghcr.io/labstack/onebox-postgres:18-${GITHUB_SHA}"
           docker buildx imagetools create --tag "$candidate" "${candidate}-amd64" "${candidate}-arm64"
-          docker buildx imagetools inspect "$candidate"
+          # Promote only an index holding exactly the two verified platforms,
+          # each at the digest its own runner tested.
+          platforms=$(docker buildx imagetools inspect "$candidate" --raw |
+            jq -r '[.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort | join(",")')
+          if [ "$platforms" != "amd64,arm64" ]; then
+            echo "::error::merged index has platforms '$platforms', want amd64,arm64"
+            exit 1
+          fi
+          for arch in amd64 arm64; do
+            tested=$(docker buildx imagetools inspect "${candidate}-${arch}" --raw |
+              jq -r --arg arch "$arch" '.manifests[] | select(.platform.architecture == $arch) | .digest')
+            merged=$(docker buildx imagetools inspect "$candidate" --raw |
+              jq -r --arg arch "$arch" '.manifests[] | select(.platform.architecture == $arch) | .digest')
+            if [ -z "$tested" ] || [ "$tested" != "$merged" ]; then
+              echo "::error::$arch digest in merged index ($merged) differs from tested candidate ($tested)"
+              exit 1
+            fi
+          done
 
       - name: Promote tested manifest to PostgreSQL 18
         run: docker buildx imagetools create --tag ghcr.io/labstack/onebox-postgres:18 "ghcr.io/labstack/onebox-postgres:18-${GITHUB_SHA}"

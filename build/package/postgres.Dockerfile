@@ -7,8 +7,10 @@ ARG PGVECTORSCALE_VERSION=0.9.0
 # security updates arrive only by bumping these digests. The pgdg extension
 # packages below are pinned too, but apt.postgresql.org keeps only recent
 # builds: a rebuild without a warm layer cache fails once a pinned version
-# leaves the index, and the fix is to bump that pin. The workflow runs only
-# when this file changes.
+# leaves the index, and the fix is to bump that pin.
+# .github/workflows/postgres-image-bump.yml refreshes these pins weekly in a
+# pull request; merging it, or any change to this file or postgres-verify.sh,
+# republishes the image.
 ARG POSTGRES_IMAGE=postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 

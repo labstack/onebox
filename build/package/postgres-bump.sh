@@ -45,6 +45,11 @@ bump_image POSTGRES_IMAGE
 bump_image DEBIAN_IMAGE
 
 pg_major=$(arg_value PG_MAJOR)
+postgres_image=$(arg_value POSTGRES_IMAGE)
+case "$postgres_image" in
+  "postgres:$pg_major-"*) ;;
+  *) echo "PG_MAJOR=$pg_major does not match POSTGRES_IMAGE=$postgres_image" >&2; exit 1 ;;
+esac
 packages=(
   "POSTGIS_PACKAGE_VERSION=postgresql-$pg_major-postgis-3"
   "PG_CRON_PACKAGE_VERSION=postgresql-$pg_major-cron"
@@ -58,20 +63,31 @@ for entry in "${packages[@]}"; do
   names+=("${entry#*=}")
 done
 
-# Ask the new base image which builds its pgdg source offers now.
-candidates=$(docker run --rm "$(arg_value POSTGRES_IMAGE)" sh -c '
-  apt-get update -qq >/dev/null 2>&1
-  for package in "$@"; do
-    printf "%s %s\n" "$package" "$(apt-cache policy "$package" | sed -n "s/^ *Candidate: //p")"
-  done' sh "${names[@]}")
+# Ask the new base image, once per published platform, which builds its pgdg
+# source offers now. pgdg can publish a build for one architecture before the
+# other, so a pin moves only to a version both offer.
+candidates() {
+  docker run --rm --platform "$1" "$postgres_image" sh -c '
+    apt-get update -qq >/dev/null || { echo "apt-get update failed" >&2; exit 1; }
+    for package in "$@"; do
+      printf "%s %s\n" "$package" "$(apt-cache policy "$package" | sed -n "s/^ *Candidate: //p")"
+    done' sh "${names[@]}"
+}
+amd64=$(candidates linux/amd64)
+arm64=$(candidates linux/arm64)
 
 for entry in "${packages[@]}"; do
   name=${entry%%=*}
   package=${entry#*=}
-  version=$(printf '%s\n' "$candidates" | awk -v p="$package" '$1 == p { print $2 }')
+  version=$(printf '%s\n' "$amd64" | awk -v p="$package" '$1 == p { print $2 }')
+  other=$(printf '%s\n' "$arm64" | awk -v p="$package" '$1 == p { print $2 }')
   if [ -z "$version" ] || [ "$version" = "(none)" ]; then
     echo "no candidate for $package" >&2
     exit 1
+  fi
+  if [ "$version" != "$other" ]; then
+    echo "$package: amd64 offers $version, arm64 offers ${other:-nothing}; keeping the current pin" >&2
+    continue
   fi
   set_arg "$name" "$version"
 done

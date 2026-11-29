@@ -66,8 +66,18 @@ done
 # Ask the new base image, once per published platform, which builds its pgdg
 # source offers now. pgdg can publish a build for one architecture before the
 # other, so a pin moves only to a version both offer.
+# Each run uses the platform's own manifest digest: Docker's containerd image
+# store refuses to pull one index digest for a second platform ("cannot
+# overwrite digest").
 candidates() {
-  docker run --rm --platform "$1" "$postgres_image" sh -c '
+  local arch=${1#linux/} manifest
+  manifest=$(docker buildx imagetools inspect "$postgres_image" --raw |
+    jq -r --arg arch "$arch" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest')
+  if [ -z "$manifest" ]; then
+    echo "$postgres_image has no linux/$arch image" >&2
+    exit 1
+  fi
+  docker run --rm --platform "$1" "${postgres_image%@*}@$manifest" sh -c '
     apt-get update -qq >/dev/null || { echo "apt-get update failed" >&2; exit 1; }
     for package in "$@"; do
       printf "%s %s\n" "$package" "$(apt-cache policy "$package" | sed -n "s/^ *Candidate: //p")"

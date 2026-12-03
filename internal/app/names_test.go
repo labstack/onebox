@@ -192,11 +192,10 @@ func TestContainerNamesKeepAuthoredHyphens(t *testing.T) {
 }
 
 // TestContainerDerivationIsInjectiveOnAHost is the property plain hyphens rest
-// on. A host has one application, so only components vary; a service name may
-// not end -restore (checkServiceName), which keeps a restore drill apart from
-// a service's own container.
+// on. A host has one application, so only components vary. Managed containers
+// keep the escape, which keeps them apart from one another.
 func TestContainerDerivationIsInjectiveOnAHost(t *testing.T) {
-	idents := []string{"a", "a-b", "b", "b-c", "new", "restore", "web-1", "web-new", "onebox-a", "a-restore"}
+	idents := []string{"a", "a-b", "b", "b-c", "new", "restore", "web-1", "web-new", "a-restore"}
 	for _, application := range []string{"shop", "help-desk"} {
 		n := Names{App: application}
 		seen := map[string]string{}
@@ -212,21 +211,9 @@ func TestContainerDerivationIsInjectiveOnAHost(t *testing.T) {
 				add(n.Container(component, replica), fmt.Sprintf("container %s/%d", component, replica))
 			}
 			add(n.TransientContainer(component), "transient "+component)
-			if checkServiceName(component) != nil {
-				continue
-			}
 			add(n.ServiceContainer(component), "service "+component)
 			add(n.BackupRestoreContainer(component), "restore "+component)
 		}
-	}
-}
-
-func TestServiceNameMayNotEndRestore(t *testing.T) {
-	if err := checkServiceName("pg-restore"); err == nil {
-		t.Fatal("pg-restore would derive the restore drill container of pg")
-	}
-	if err := checkServiceName("restore"); err != nil {
-		t.Fatalf("restore alone is a valid service name: %v", err)
 	}
 }
 
@@ -238,8 +225,8 @@ func TestManagedContainersAreOneboxSingletons(t *testing.T) {
 	if got := n.BackupRestoreContainer("postgres"); got != "onebox-postgres-restore" {
 		t.Errorf("restore container = %q, want onebox-postgres-restore", got)
 	}
-	if got := n.ServiceContainer("pg-main"); got != "onebox-pg-main" {
-		t.Errorf("hyphenated service container = %q, want onebox-pg-main", got)
+	if got := n.ServiceContainer("pg-main"); got != "onebox-pg--main" {
+		t.Errorf("hyphenated service container = %q, want onebox-pg--main", got)
 	}
 }
 

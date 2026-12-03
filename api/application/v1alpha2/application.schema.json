@@ -1359,9 +1359,6 @@
                 },
                 {
                   "const": "services"
-                },
-                {
-                  "pattern": "-restore$"
                 }
               ]
             }

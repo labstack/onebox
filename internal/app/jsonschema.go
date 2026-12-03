@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -742,7 +741,6 @@ func serviceNamesConstraint() map[string]any {
 	for _, name := range reservedServiceNames {
 		forbidden = append(forbidden, map[string]any{"const": name})
 	}
-	forbidden = append(forbidden, map[string]any{"pattern": regexp.QuoteMeta(restoreSuffix) + "$"})
 	return map[string]any{"propertyNames": map[string]any{"not": map[string]any{"anyOf": forbidden}}}
 }
 

@@ -118,12 +118,11 @@ derive `shop-web-1` and `onebox-postgres`. What keeps them apart is the host:
 its owner record names one application and one environment, and preflight
 refuses a deploy of any other.
 
-A hyphen authored inside `app` or a component stays as written: app
-`help-desk` and component `web-api` produce `help-desk-web-api-1`. Onebox never
-reads a name back into its parts; it finds containers by label. Names stay
-distinct because a host has one application and the last segment is a replica
-ordinal, `new` or `restore`. For the same reason a service name may not end
-`-restore`.
+A hyphen authored inside `app` or a workload stays as written: app `help-desk`
+and workload `web-api` produce `help-desk-web-api-1`. Onebox finds workload
+containers by label and never reads a name back into its parts. A managed
+service or restore drill is addressed by its name, so a hyphen authored in a
+service name is doubled there: service `pg-main` runs as `onebox-pg--main`.
 
 The temporary container joining a rollout is `<app>-<component>-new`. It takes
 the stable numbered slot only after the previous occupant has drained and been

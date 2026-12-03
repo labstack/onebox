@@ -20,8 +20,12 @@ import (
 // (a-b, c) and (a, b-c) to `onebox-a-b-c`. Underscore is excluded from the
 // identifier grammar and accepted in project and volume names, which makes that
 // derivation injective.
-// Runtime segments escape an authored hyphen as `--`, leaving a single hyphen as
-// an unambiguous separator while ordinary names retain the simple form.
+// Workload container names are joined with plain hyphens. The engine finds
+// those containers by label and never parses a name back, and they are distinct
+// on a host because it has one application and the last segment is a replica
+// ordinal or `new`. Names the engine addresses a container or unit by — managed
+// services, restore drills, backup units and credential files — still escape an
+// authored hyphen as `--`, so the separator stays unambiguous.
 const (
 	// ProxyProject and IngressNetwork are host-scoped.
 	ProxyProject   = "onebox-proxy"
@@ -318,7 +322,7 @@ func (n Names) Container(workload string, replica int) string {
 // a stable slot. It is application-scoped like every other name, and belongs in
 // the preflight collision check.
 func (n Names) TransientContainer(workload string) string {
-	return runtimeName(n.App, workload, "new")
+	return n.App + "-" + workload + "-new"
 }
 
 // Router and ProxyService name the proxy's routing objects. They are part of the
@@ -525,9 +529,11 @@ func containerName(app, component string, replica int) string {
 	if replica < 1 {
 		panic("container replica ordinal must be positive")
 	}
-	return runtimeName(app, component, fmt.Sprint(replica))
+	return fmt.Sprintf("%s-%s-%d", app, component, replica)
 }
 
+// runtimeName joins authored identifiers that are both free text, escaping an
+// authored hyphen so the separator stays unambiguous.
 func runtimeName(parts ...string) string {
 	escaped := make([]string, len(parts))
 	for i, part := range parts {

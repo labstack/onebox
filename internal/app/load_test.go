@@ -594,13 +594,13 @@ func TestOverLongNameRefused(t *testing.T) {
 	}
 }
 
-// Escaped hyphens and the rollout suffix make a container name longer than its
-// identifiers. The limit applies to the name Docker is given, not the inputs.
-func TestOverLongEscapedContainerNameRefused(t *testing.T) {
-	application := "a-b-c-d-e-f-g-h-i-j-k-l-m-n-o"
-	workload := "w-x-y-z-a-b-c"
-	if len(application)+1+len(workload) > maxDerivedName {
-		t.Fatal("fixture no longer isolates the escaped-name case")
+// The rollout suffix makes a container name longer than its identifiers. The
+// limit applies to the name Docker is given, not the inputs.
+func TestOverLongTransientContainerNameRefused(t *testing.T) {
+	application := strings.Repeat("a", 30)
+	workload := strings.Repeat("w", 30)
+	if len((Names{App: application}).Container(workload, 1)) > maxDerivedName {
+		t.Fatal("fixture no longer isolates the rollout-suffix case")
 	}
 	y := "apiVersion: onebox.run/v1alpha2\nkind: Application\nmetadata:\n  name: " + application +
 		"\nspec:\n  environments: {p: {server: h}}\n  workloads: {" + workload + ": {image: nginx}}\n"

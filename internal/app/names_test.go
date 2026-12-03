@@ -178,41 +178,55 @@ func TestEveryContainerHasAnOrdinal(t *testing.T) {
 	}
 }
 
-func TestContainerNamesEscapeSegmentHyphens(t *testing.T) {
+func TestContainerNamesKeepAuthoredHyphens(t *testing.T) {
 	n := Names{App: "help-desk"}
-	if got := n.Container("web-api", 1); got != "help--desk-web--api-1" {
-		t.Errorf("hyphenated container = %q, want help--desk-web--api-1", got)
+	if got := n.Container("web-api", 1); got != "help-desk-web-api-1" {
+		t.Errorf("hyphenated container = %q, want help-desk-web-api-1", got)
 	}
-	if got := n.TransientContainer("web-api"); got != "help--desk-web--api-new" {
-		t.Errorf("hyphenated transient = %q, want help--desk-web--api-new", got)
+	if got := n.TransientContainer("web-api"); got != "help-desk-web-api-new" {
+		t.Errorf("hyphenated transient = %q, want help-desk-web-api-new", got)
 	}
 	if restore, workload := n.BackupRestoreContainer("database"), n.Container("database-restore", 1); restore == workload {
 		t.Fatalf("restore container collides with declared workload: %q", restore)
 	}
 }
 
-func TestRuntimeContainerDerivationIsInjective(t *testing.T) {
-	idents := []string{"a", "a-b", "a--b", "b", "b-c", "restore", "web-1"}
-	seen := map[string]string{}
-	add := func(name, source string) {
-		t.Helper()
-		if previous, exists := seen[name]; exists && previous != source {
-			t.Fatalf("runtime name %q derives from both %s and %s", name, previous, source)
-		}
-		seen[name] = source
-	}
-	for _, application := range idents {
+// TestContainerDerivationIsInjectiveOnAHost is the property plain hyphens rest
+// on. A host has one application, so only components vary; a service name may
+// not end -restore (checkServiceName), which keeps a restore drill apart from
+// a service's own container.
+func TestContainerDerivationIsInjectiveOnAHost(t *testing.T) {
+	idents := []string{"a", "a-b", "b", "b-c", "new", "restore", "web-1", "web-new", "onebox-a", "a-restore"}
+	for _, application := range []string{"shop", "help-desk"} {
 		n := Names{App: application}
+		seen := map[string]string{}
+		add := func(name, source string) {
+			t.Helper()
+			if previous, exists := seen[name]; exists && previous != source {
+				t.Fatalf("runtime name %q derives from both %s and %s", name, previous, source)
+			}
+			seen[name] = source
+		}
 		for _, component := range idents {
 			for replica := 1; replica <= 3; replica++ {
-				add(n.Container(component, replica), fmt.Sprintf("container %s/%s/%d", application, component, replica))
+				add(n.Container(component, replica), fmt.Sprintf("container %s/%d", component, replica))
 			}
-			add(n.TransientContainer(component), "transient "+application+"/"+component)
-			// Managed containers do not carry the application: a host has one,
-			// so only the component has to be distinct.
+			add(n.TransientContainer(component), "transient "+component)
+			if checkServiceName(component) != nil {
+				continue
+			}
 			add(n.ServiceContainer(component), "service "+component)
 			add(n.BackupRestoreContainer(component), "restore "+component)
 		}
+	}
+}
+
+func TestServiceNameMayNotEndRestore(t *testing.T) {
+	if err := checkServiceName("pg-restore"); err == nil {
+		t.Fatal("pg-restore would derive the restore drill container of pg")
+	}
+	if err := checkServiceName("restore"); err != nil {
+		t.Fatalf("restore alone is a valid service name: %v", err)
 	}
 }
 
@@ -224,8 +238,8 @@ func TestManagedContainersAreOneboxSingletons(t *testing.T) {
 	if got := n.BackupRestoreContainer("postgres"); got != "onebox-postgres-restore" {
 		t.Errorf("restore container = %q, want onebox-postgres-restore", got)
 	}
-	if got := n.ServiceContainer("pg-main"); got != "onebox-pg--main" {
-		t.Errorf("hyphenated service container = %q, want onebox-pg--main", got)
+	if got := n.ServiceContainer("pg-main"); got != "onebox-pg-main" {
+		t.Errorf("hyphenated service container = %q, want onebox-pg-main", got)
 	}
 }
 

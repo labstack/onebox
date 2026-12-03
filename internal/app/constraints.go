@@ -232,6 +232,10 @@ func checkServiceName(name string) error {
 				"%q is reserved: it would derive onebox-%s or onebox_%s, which Onebox already uses", name, name, name)
 		}
 	}
+	if strings.HasSuffix(name, restoreSuffix) {
+		return errf("project_invalid", "services."+name, "",
+			"%q ends with %q: onebox-%s is the name of a restore drill's container", name, restoreSuffix, name)
+	}
 	return nil
 }
 

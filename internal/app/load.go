@@ -694,8 +694,8 @@ func canonicalRouteHost(host string) string {
 }
 
 // checkDerivedNames refuses an over-long generated name rather than truncating.
-// It measures the names themselves — every one All derives, with the escaped
-// hyphens, replica ordinals and restore suffixes that make them longer than the
+// It measures the names themselves — every one All derives, with the
+// replica ordinals and rollout and restore suffixes that make them longer than the
 // identifiers they come from.
 func checkDerivedNames(p *Spec) error {
 	for _, name := range p.All("") {

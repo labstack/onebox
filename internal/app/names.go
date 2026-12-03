@@ -20,8 +20,12 @@ import (
 // (a-b, c) and (a, b-c) to `onebox-a-b-c`. Underscore is excluded from the
 // identifier grammar and accepted in project and volume names, which makes that
 // derivation injective.
-// Runtime segments escape an authored hyphen as `--`, leaving a single hyphen as
-// an unambiguous separator while ordinary names retain the simple form.
+// Container names are joined with plain hyphens and are never parsed back: the
+// engine finds containers by label and compares names it derived itself. They
+// are distinct on a host because it has one application, the last segment is a
+// replica ordinal, `new` or `restore`, and no service name may end `-restore`.
+// Backup units and credential files, which join two authored identifiers,
+// still escape an authored hyphen as `--`.
 const (
 	// ProxyProject and IngressNetwork are host-scoped.
 	ProxyProject   = "onebox-proxy"
@@ -124,7 +128,7 @@ func (n Names) ServiceProject(service string) string {
 // application, so the application in the name would tell an operator nothing.
 // There is no ordinal because a managed service is always a singleton.
 func (n Names) ServiceContainer(service string) string {
-	return runtimeName(Namespace, service)
+	return Namespace + "-" + service
 }
 
 // ServiceNetwork joins the application to its services. It is one network per
@@ -240,9 +244,10 @@ func (n Names) BackupRestoreProject(service string) string {
 }
 
 // BackupRestoreContainer is the transient restore-drill container beside a
-// managed service, named like the service it restores.
+// managed service, named like the service it restores. checkServiceName keeps
+// it apart from a service's own container.
 func (n Names) BackupRestoreContainer(service string) string {
-	return runtimeName(Namespace, service, "restore")
+	return Namespace + "-" + service + restoreSuffix
 }
 
 func (n Names) BackupRestoreNetwork(service string) string {
@@ -318,7 +323,7 @@ func (n Names) Container(workload string, replica int) string {
 // a stable slot. It is application-scoped like every other name, and belongs in
 // the preflight collision check.
 func (n Names) TransientContainer(workload string) string {
-	return runtimeName(n.App, workload, "new")
+	return n.App + "-" + workload + "-new"
 }
 
 // Router and ProxyService name the proxy's routing objects. They are part of the
@@ -525,9 +530,15 @@ func containerName(app, component string, replica int) string {
 	if replica < 1 {
 		panic("container replica ordinal must be positive")
 	}
-	return runtimeName(app, component, fmt.Sprint(replica))
+	return fmt.Sprintf("%s-%s-%d", app, component, replica)
 }
 
+// restoreSuffix ends a restore drill's container name, so no service name may
+// end with it.
+const restoreSuffix = "-restore"
+
+// runtimeName joins authored identifiers that are both free text, escaping an
+// authored hyphen so the separator stays unambiguous.
 func runtimeName(parts ...string) string {
 	escaped := make([]string, len(parts))
 	for i, part := range parts {

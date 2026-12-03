@@ -1,0 +1,18 @@
+name: Probe
+
+on:
+  push:
+    branches: [ci/cla-probe]
+
+permissions: {}
+
+jobs:
+  with-action:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        with:
+          path-to-document: https://github.com/labstack/onebox/blob/main/CLA.md
+          path-to-signatures: signatures.json
+          branch: cla-signatures
+          allowlist: vishr,dependabot[bot]

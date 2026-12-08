@@ -357,6 +357,13 @@ func (p *Spec) renderWorkload(n Names, name string, w Workload, releaseID string
 			env[name] = in.Default
 		}
 	}
+	if w.Mode() == "handoff" {
+		if env == nil {
+			env = map[string]any{}
+		}
+		env["ONEBOX_ROLE"] = "standby"
+		labels[HandoffLabel] = "true"
+	}
 	if len(env) > 0 {
 		svc["environment"] = env
 	}
@@ -384,7 +391,17 @@ func (p *Spec) renderWorkload(n Names, name string, w Workload, releaseID string
 		namedVolumes = append(namedVolumes, derived)
 		mounts = append(mounts, mount(derived, v.Path, v.Mode))
 	}
-	if len(mounts) > 0 {
+	if w.Mode() == "handoff" {
+		volumes := make([]any, 0, len(mounts)+1)
+		for _, mount := range mounts {
+			volumes = append(volumes, mount)
+		}
+		// A source-less volume belongs to this container. nocopy keeps any
+		// contents from the image from being interpreted as a role grant.
+		svc["volumes"] = append(volumes, map[string]any{
+			"type": "volume", "target": HandoffDirectory, "volume": map[string]any{"nocopy": true},
+		})
+	} else if len(mounts) > 0 {
 		svc["volumes"] = mounts
 	}
 
@@ -625,6 +642,12 @@ func (p *Spec) routesAnywhere() bool {
 // healthy until the moment it dies, and the requests in flight at that moment
 // are lost.
 const DrainFile = "/tmp/onebox-drain"
+
+const (
+	HandoffDirectory = "/run/onebox"
+	HandoffRoleFile  = HandoffDirectory + "/role"
+	HandoffLabel     = "onebox.handoff"
+)
 
 // drainGuarded prefixes a shell-form check with the drain test.
 func drainGuarded(check string) string {

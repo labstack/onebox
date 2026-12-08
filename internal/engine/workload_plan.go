@@ -58,6 +58,9 @@ func (e *Engine) validateRetainedWorkloads(ctx context.Context) error {
 		if len(observed) != workload.Count() {
 			return fmt.Errorf("retained workload %s replica count changed since plan — abort and deploy again", name)
 		}
+		if workload.Mode() == "handoff" && !observedActiveHandoff(observed) {
+			return fmt.Errorf("retained workload %s lacks a confirmed active handoff container; abort and deploy again", name)
+		}
 		for _, container := range observed {
 			if container.revision != plan.Revision {
 				return fmt.Errorf("retained workload %s revision changed since plan — abort and deploy again", name)

@@ -40,6 +40,12 @@ func (w Workload) Mode() string {
 	return "recreate"
 }
 
+// UsesRollingReplacement reports whether a replacement can serve before its
+// predecessor is retired.
+func (w Workload) UsesRollingReplacement() bool {
+	return w.Mode() == "rolling" || w.Mode() == "handoff"
+}
+
 // Count is the steady-state replica count. The schema defaults it to 1, so a
 // zero here means the value reached us without passing through the loader.
 func (w Workload) Count() int {

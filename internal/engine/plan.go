@@ -29,6 +29,7 @@ type HostState struct {
 	ImageIDs          map[string]string   `json:"image_ids"`
 	WorkloadRevisions map[string][]string `json:"workload_revisions,omitempty"`
 	WorkloadHealth    map[string][]string `json:"workload_health,omitempty"`
+	ActiveHandoffs    map[string]bool     `json:"active_handoffs,omitempty"`
 }
 
 // Artifact is the plan: what was computed, what it was computed against, and
@@ -151,6 +152,9 @@ func (e *Engine) Refresh(ctx context.Context) (HostState, error) {
 			revisions := make([]string, 0, len(observed))
 			health := make([]string, 0, len(observed))
 			for _, container := range observed {
+				if e.Spec.Workloads[svc].Mode() == "handoff" && container.health == "healthy" && container.handoffRole == "unknown" {
+					return hs, fmt.Errorf("read handoff role of healthy container %s for workload %s; retry plan", container.id, svc)
+				}
 				revisions = append(revisions, container.revision)
 				health = append(health, container.health)
 			}
@@ -158,6 +162,12 @@ func (e *Engine) Refresh(ctx context.Context) (HostState, error) {
 			sort.Strings(health)
 			hs.WorkloadRevisions[svc] = revisions
 			hs.WorkloadHealth[svc] = health
+			if e.Spec.Workloads[svc].Mode() == "handoff" && observedActiveHandoff(observed) {
+				if hs.ActiveHandoffs == nil {
+					hs.ActiveHandoffs = map[string]bool{}
+				}
+				hs.ActiveHandoffs[svc] = true
+			}
 		}
 		id, err := e.containerID(ctx, svc)
 		if err != nil {
@@ -574,8 +584,11 @@ func (e *Engine) DescribeWorkloadPlans(remoteCompose string, plans map[string]Wo
 		if line := e.plannedPullLine(svc, cc); line != "" {
 			out = append(out, line)
 		}
-		if role.Mode() == "rolling" {
+		if role.UsesRollingReplacement() {
 			step := "  per replica: "
+			if role.Mode() == "handoff" {
+				step = "  start the replacement in standby: "
+			}
 			out = append(out,
 				// Compose counts stopped replicas toward --scale, so the roll
 				// clears them first. A plan that hides a removal it performs is
@@ -583,10 +596,21 @@ func (e *Engine) DescribeWorkloadPlans(remoteCompose string, plans map[string]Wo
 				"  docker rm -f <stopped replicas> (compose counts them toward --scale)",
 				step+fmt.Sprintf("%s up -d --no-deps --no-recreate --scale %s=<+1> %s", cc, svc, svc),
 				"  wait <new> healthy (ready gate)",
+			)
+			if role.Mode() == "handoff" {
+				out = append(out, "  prepare the standby role file and wait for the managed proxy to publish the replacement")
+			}
+			out = append(out,
 				"    ├─ healthy → converge → docker exec <old> touch /tmp/onebox-drain → wait unhealthy → converge",
 				fmt.Sprintf("    │    └─ docker stop -t %d <old> && docker rm <old> && rename <new> into the freed slot", role.StopGraceSeconds()),
 				"    └─ unhealthy/timeout → docker rm -f <new>; existing keep serving; deploy halts",
 			)
+			if role.Mode() == "handoff" {
+				out = append(out,
+					"  remove any stopped predecessors left by interrupted retirement",
+					"  verify all predecessors have been removed, then grant the newcomer the active role",
+				)
+			}
 		} else {
 			scale := ""
 			if n := role.Count(); n > 1 {

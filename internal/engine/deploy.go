@@ -51,6 +51,9 @@ func (e *Engine) ValidateDeployNoOp(ctx context.Context, operationID string) err
 	if err := e.preflight(ctx, false); err != nil {
 		return fmt.Errorf("preflight: %w", err)
 	}
+	if err := e.verifyHandoffWorkloads(ctx); err != nil {
+		return err
+	}
 	if e.Spec.Proxy.Managed {
 		if err := e.EnsureProxy(ctx, operationID, e.Opts.ForceLock); err != nil {
 			return fmt.Errorf("managed proxy: %w", err)
@@ -124,8 +127,14 @@ func (e *Engine) deployCore(ctx context.Context, releaseID, localStagingDir stri
 	// this release. Validate it before any proxy or workload mutation so a strict
 	// schema refusal cannot leave the new release serving with cleanup impossible.
 	if prev != "" {
-		if _, err := e.engineFromReleaseSnapshotFor(ctx, prev, "deploy"); err != nil {
+		predecessor, err := e.engineFromReleaseSnapshotFor(ctx, prev, "deploy")
+		if err != nil {
 			return err
+		}
+		for _, name := range e.Spec.ReleaseOrder() {
+			if e.Spec.Workloads[name].Mode() == "rolling" && predecessor.Spec.Workloads[name].Mode() == "handoff" {
+				return fmt.Errorf("workload %s: changing handoff to rolling would overlap active containers; deploy with strategy recreate first", name)
+			}
 		}
 	}
 	// After preflight, so an unreachable daemon is reported by the check that
@@ -397,7 +406,7 @@ func (e *Engine) runPhases(ctx context.Context, jw *journal.Writer, releaseID, l
 			return fmt.Errorf("journal release %s intent: %w", roleName, err)
 		}
 		var err error
-		if role.Mode() == "rolling" {
+		if role.UsesRollingReplacement() {
 			err = e.RollRole(ctx, roleName, remoteCompose)
 		} else {
 			err = e.RecreateRole(ctx, roleName, remoteCompose)
@@ -410,7 +419,11 @@ func (e *Engine) runPhases(ctx context.Context, jw *journal.Writer, releaseID, l
 			}
 			return releaseErr
 		}
-		if err := jw.Append(ctx, journal.Record{Phase: "release", Role: roleName, Event: "result", Status: "ok"}); err != nil {
+		result := journal.Record{Phase: "release", Role: roleName, Event: "result", Status: "ok"}
+		if role.Mode() == "handoff" {
+			result.Detail = "handoff=active"
+		}
+		if err := jw.Append(ctx, result); err != nil {
 			return fmt.Errorf("journal release %s result: %w", roleName, err)
 		}
 	}
@@ -649,6 +662,8 @@ func (e *Engine) RollbackWithJournalID(ctx context.Context) (string, error) {
 	if err := e.WriteFence(ctx, observedCurrent, epoch); err != nil {
 		return "", err
 	}
+	stopHeartbeat := e.StartHeartbeat(ctx)
+	defer stopHeartbeat()
 	current, err := release.Current(ctx, e.T, e.names())
 	if err != nil {
 		return "", err
@@ -733,9 +748,14 @@ func (e *Engine) releaseRoles(ctx context.Context, remoteCompose string) error {
 		step := e.ui.Step(roleName+" "+role.Mode(), true)
 		var err error
 		if role.Mode() == "rolling" {
-			err = e.RollRole(ctx, roleName, remoteCompose)
-		} else {
-			err = e.RecreateRole(ctx, roleName, remoteCompose)
+			err = e.retireHandoffsBeforeLegacyStart(ctx, roleName)
+		}
+		if err == nil {
+			if role.UsesRollingReplacement() {
+				err = e.RollRole(ctx, roleName, remoteCompose)
+			} else {
+				err = e.RecreateRole(ctx, roleName, remoteCompose)
+			}
 		}
 		step(err)
 		if err != nil {

@@ -61,6 +61,9 @@ func (e *Engine) recreateRoleForRelease(ctx context.Context, roleName, remoteCom
 			}
 		}
 	}
+	if err := e.retireHandoffsBeforeLegacyStart(ctx, svc); err != nil {
+		return err
+	}
 	scaleArg := ""
 	if desired > 1 {
 		scaleArg = fmt.Sprintf(" --scale %s=%d", svc, desired)

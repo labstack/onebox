@@ -175,7 +175,7 @@ var (
 	ePersistence        = []string{"durable", "ephemeral", "external"}
 	eNeedCondition      = []string{"started", "healthy", "completed"}
 	ePortProtocol       = []string{"tcp", "udp"}
-	eStrategy           = []string{"rolling", "recreate"}
+	eStrategy           = []string{"rolling", "recreate", "handoff"}
 	eJobDeploymentPhase = []string{"none", "pre_release", "post_release"}
 	eJobOperatorRun     = []string{"allowed", "disabled"}
 	eScheduleDeployLock = []string{"exclusive", "pinned"}

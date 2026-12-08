@@ -50,6 +50,53 @@ an authored file would leave Onebox unable to guarantee that the rollout is gate
   and path produce `route_collision`. This prevents the proxy from accepting both
   and routing to one without saying which.
 
+## Handoff for a singleton workload
+
+Use `strategy: Handoff` when an application serves HTTP and also runs work
+that must have a single active instance.
+
+```yaml
+workloads:
+  server:
+    image: ghcr.io/example/server:1.2.3
+    strategy: Handoff
+    replicas: 1
+    routes:
+      - {hostname: app.example.com, port: 8080}
+    health: {http: /healthz, port: 8080}
+    drain: {signal: TERM, wait: 10s, grace: 1m}
+```
+
+Handoff requires a generated application workload, a managed proxy route,
+and a health check that works in standby. The image needs a shell and the
+`cat`, `grep`, `chmod`, and `mv` utilities. Onebox reserves
+`/run/onebox` for a private volume attached to each container.
+
+Start in standby whenever Onebox sets `ONEBOX_ROLE=standby`. Serve traffic
+in standby and read `/run/onebox/role` at startup and while running. Treat a
+missing or unreadable file, or any value other than `active`, as standby.
+Start singleton work only when the file contains `active`. Watch the
+directory or poll the path because Onebox replaces the file atomically.
+The file survives a restart of the same container. Every replacement starts
+with its own empty role volume.
+
+Onebox waits for the new container to pass its health check and appear in
+the managed proxy before draining the old one. It grants the active role
+only after the old container is removed. An initial deploy also passes the
+health and routing checks before activation. If removal cannot be confirmed,
+the replacement stays in standby and the deploy fails. Check `ob status`
+for the role and use `ob resume` after resolving the reported failure.
+
+Secret rotation and rollback between Handoff releases use the same ordering.
+Rolling back to an earlier Rolling release stops the Handoff container first
+using its configured stop timeout. Expect a brief HTTP gap for that rollback
+or when returning to Recreate.
+
+The guarantee applies to containers for the same workload key on the same host.
+Keep the workload key stable during adoption. Keep application fencing and
+reconciliation for external effects such as orders or payments. A request sent
+before the predecessor exited can still complete remotely.
+
 ## A workload name is its identity
 
 Changing a workload's key is a rename in the declaration but a replacement at

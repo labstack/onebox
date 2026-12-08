@@ -331,6 +331,9 @@ func testAbortReplaysPreviousRelease(t *testing.T, gateDetail string, policySafe
 		return false
 	}
 	f.Dynamic = func(cmd string) (transport.Result, bool) {
+		if strings.Contains(cmd, "label=onebox.handoff=true") {
+			return transport.Result{}, true
+		}
 		if strings.Contains(cmd, "onebox.release='"+engineTestPreviousReleaseID+"'") && strings.Contains(cmd, "service='web'") {
 			if r0Scaled() {
 				return transport.Result{Stdout: "PREV1\n"}, true

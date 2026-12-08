@@ -667,7 +667,7 @@ func applyRoleRules(doc map[string]any) {
 			map[string]any{"required": []any{"published_ports"}},
 			map[string]any{"anyOf": []any{
 				map[string]any{
-					"properties": map[string]any{"strategy": map[string]any{"const": "rolling"}},
+					"properties": map[string]any{"strategy": map[string]any{"enum": []any{"rolling", "handoff"}}},
 					"required":   []any{"strategy"},
 				},
 				map[string]any{"allOf": []any{
@@ -683,6 +683,20 @@ func applyRoleRules(doc map[string]any) {
 				}},
 			}},
 		}}},
+		map[string]any{
+			"if": map[string]any{
+				"properties": map[string]any{"strategy": map[string]any{"const": "handoff"}},
+				"required":   []any{"strategy"},
+			},
+			"then": map[string]any{
+				"required": []any{"health"},
+				"not":      map[string]any{"required": []any{"compose"}},
+				"properties": map[string]any{
+					"role":     map[string]any{"const": RoleApplication},
+					"replicas": map[string]any{"maximum": 1},
+				},
+			},
+		},
 		// A workload that declares durable persistence cannot be replicated:
 		// every replica would mount the same volume. The loader refuses this,
 		// and an editor should underline it too rather than leaving the author

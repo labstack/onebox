@@ -75,6 +75,8 @@ func planWorkloadActions(cfg *app.Resolved, steps []OperationStep, planned strin
 			} else {
 				step.Reason = "runtime_changed_or_drifted"
 			}
+		case workload.Mode() == "handoff" && !host.ActiveHandoffs[step.Service]:
+			step.Reason = "handoff_not_active"
 		case !observedHealthRetainable(host.WorkloadHealth[step.Service], workload.Count()):
 			step.Reason = "health_not_ready"
 		default:

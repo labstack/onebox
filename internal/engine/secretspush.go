@@ -158,6 +158,8 @@ func (e *Engine) SecretsPushBatchWithInputs(ctx context.Context, payloads []Secr
 	if err := runtimeEngine.WriteFence(ctx, current, epoch); err != nil {
 		return result, err
 	}
+	stopHeartbeat := runtimeEngine.StartHeartbeat(ctx)
+	defer stopHeartbeat()
 	// current was read before the lock. A deploy that finished in between
 	// would make every later step, including the checkpoint discard, act on a
 	// release that is no longer live.
@@ -881,7 +883,7 @@ func (e *Engine) forceSecretGeneration(ctx context.Context, checkpoint release.S
 	// container creation, both generation directories are on disk for the whole
 	// transition, and uniformity is asserted only after replacement, which a
 	// completed roll satisfies.
-	if e.Spec.Workloads[workload].Mode() == "rolling" {
+	if e.Spec.Workloads[workload].UsesRollingReplacement() {
 		err = e.rollRoleForRelease(ctx, workload, composePath, releaseDir, checkpoint.ReleaseID, generation)
 	} else {
 		err = e.recreateRoleForRelease(ctx, workload, composePath, releaseDir, checkpoint.ReleaseID)
@@ -900,7 +902,7 @@ func (e *Engine) forceSecretGeneration(ctx context.Context, checkpoint release.S
 	for _, identifier := range before {
 		old[identifier] = true
 	}
-	rolling := e.Spec.Workloads[workload].Mode() == "rolling"
+	rolling := e.Spec.Workloads[workload].UsesRollingReplacement()
 	for _, identifier := range after {
 		// Recreate replaces the whole fleet in one command, so a container that
 		// survived it means nothing was replaced. A roll adopts the newcomers it
@@ -942,6 +944,10 @@ func (e *Engine) workloadOnSecretGeneration(ctx context.Context, workload, gener
 		if observed != generation {
 			return false, nil
 		}
+	}
+	if e.Spec.Workloads[workload].Mode() == "handoff" {
+		role, err := e.handoffRole(ctx, ids[0])
+		return role == handoffActive, err
 	}
 	return true, nil
 }

@@ -1144,3 +1144,37 @@ spec:
 		}
 	}
 }
+
+func TestHandoffRequiresOneRoutedApplicationReplica(t *testing.T) {
+	const workload = `workloads:
+  web:
+    image: busybox:1.37
+    strategy: Handoff
+    replicas: 1
+    routes: [{hostname: ledger.example.com, port: 8080}]
+    health: {http: /healthz, port: 8080}
+`
+	for _, tc := range []struct{ name, from, to, want string }{
+		{name: "valid"},
+		{name: "two replicas", from: "replicas: 1", to: "replicas: 2", want: "one replica"},
+		{name: "without health", from: "    health: {http: /healthz, port: 8080}", want: "strategy_ungated"},
+		{name: "without route", from: "    routes: [{hostname: ledger.example.com, port: 8080}]", want: "managed proxy route"},
+		{name: "fixed host port", from: "replicas: 1", to: "replicas: 1\n    publishedPorts: [{host: 8081, container: 8080}]", want: "fixed host ports"},
+		{name: "volume conflict", from: "replicas: 1", to: "replicas: 1\n    volumes: [{name: run, path: /run}]", want: "reserves the container directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := workload
+			if tc.from != "" {
+				source = strings.Replace(source, tc.from, tc.to, 1)
+			}
+			_, err := loadFixtureBytes([]byte(base+source), "ob.yml")
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("load error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

@@ -141,7 +141,7 @@ type Workload struct {
 	Compose  string `json:"compose,omitempty" description:"Existing Compose service to adopt, as repository path#service." example:"docker-compose.yml#web"`
 	Command  any    `json:"command,omitempty" description:"Container command as a shell string or argument list." example:"./bin/server"`
 	Replicas int    `json:"replicas" description:"Desired number of long-running workload containers." default:"1" example:"2"`
-	Strategy string `json:"strategy,omitempty" description:"Replacement strategy for a changed or uncertain workload. An unchanged healthy workload is retained automatically. Defaults to rolling only for an application workload with health; all other workloads default to recreate."`
+	Strategy string `json:"strategy,omitempty" description:"Replacement strategy for a changed or uncertain workload. An unchanged healthy workload is retained automatically. Handoff keeps traffic serving while a single active role transfers after the predecessor is removed. Defaults to rolling only for an application workload with health; all other workloads default to recreate."`
 
 	Port   int     `json:"port,omitempty" description:"Default container port used by HTTP health checks." example:"3000"`
 	Routes []Route `json:"routes,omitempty" description:"Ingress routes exposed by this workload."`

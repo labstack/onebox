@@ -1401,7 +1401,10 @@
                         {
                           "properties": {
                             "strategy": {
-                              "const": "Rolling"
+                              "enum": [
+                                "Rolling",
+                                "Handoff"
+                              ]
                             }
                           },
                           "required": [
@@ -1447,6 +1450,36 @@
                         }
                       ]
                     }
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "strategy": {
+                      "const": "Handoff"
+                    }
+                  },
+                  "required": [
+                    "strategy"
+                  ]
+                },
+                "then": {
+                  "not": {
+                    "required": [
+                      "compose"
+                    ]
+                  },
+                  "properties": {
+                    "replicas": {
+                      "maximum": 1
+                    },
+                    "role": {
+                      "const": "Application"
+                    }
+                  },
+                  "required": [
+                    "health"
                   ]
                 }
               },
@@ -2399,10 +2432,11 @@
                 "type": "boolean"
               },
               "strategy": {
-                "description": "Replacement strategy for a changed or uncertain workload. An unchanged healthy workload is retained automatically. Defaults to rolling only for an application workload with health; all other workloads default to recreate.",
+                "description": "Replacement strategy for a changed or uncertain workload. An unchanged healthy workload is retained automatically. Handoff keeps traffic serving while a single active role transfers after the predecessor is removed. Defaults to rolling only for an application workload with health; all other workloads default to recreate.",
                 "enum": [
                   "Rolling",
-                  "Recreate"
+                  "Recreate",
+                  "Handoff"
                 ],
                 "type": "string"
               },

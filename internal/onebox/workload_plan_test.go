@@ -270,3 +270,35 @@ func TestRetainedWorkloadHealthKeepsNilWhenNothingObserved(t *testing.T) {
 		t.Fatalf("bound health = %#v, want nil so the fence stays off", bound)
 	}
 }
+
+func TestPlanRetainsHandoffOnlyWithAnObservedActiveHolder(t *testing.T) {
+	resolved, rendered, steps, host := workloadPlanFixture(t)
+	api := resolved.Workloads["api"]
+	api.Strategy = "handoff"
+	api.Replicas = 1
+	resolved.Workloads["api"] = api
+	host.WorkloadRevisions["api"] = host.WorkloadRevisions["api"][:1]
+	host.WorkloadHealth["api"] = host.WorkloadHealth["api"][:1]
+	for i := range steps {
+		if steps[i].Service == "api" && steps[i].Kind == StepWorkloadRelease {
+			steps[i].Strategy = "handoff"
+		}
+	}
+	for _, tc := range []struct {
+		active       bool
+		want, reason string
+	}{
+		{false, "handoff", "handoff_not_active"},
+		{true, "retain", "runtime_unchanged"},
+	} {
+		host.ActiveHandoffs = map[string]bool{"api": tc.active}
+		planned, err := planWorkloadActions(resolved, steps, rendered, host, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		action := engineWorkloadPlans(planned)["api"]
+		if string(action.Action) != tc.want || action.Reason != tc.reason {
+			t.Fatalf("active=%t: plan = %+v, want %s (%s)", tc.active, action, tc.want, tc.reason)
+		}
+	}
+}

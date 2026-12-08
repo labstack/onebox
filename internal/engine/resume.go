@@ -139,6 +139,8 @@ func (e *Engine) abort(ctx context.Context, s journal.Summary, force bool) (err 
 	if err := e.WriteFence(ctx, s.DeployID, epoch); err != nil {
 		return err
 	}
+	stopHeartbeat := e.StartHeartbeat(ctx)
+	defer stopHeartbeat()
 	jw := &journal.Writer{
 		T: e.T, Dir: journal.Dir(e.names()), DeployID: s.DeployID, Epoch: epoch,
 		Operator: journal.DefaultOperator(), Runner: &e.Opts.Runner,

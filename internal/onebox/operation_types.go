@@ -323,11 +323,11 @@ func (p OperationPlan) Validate() error {
 			return fmt.Errorf("step %q service is required", step.ID)
 		}
 		if step.Kind == StepWorkloadRelease {
-			if step.Strategy != "rolling" && step.Strategy != "recreate" {
-				return fmt.Errorf("step %q strategy must be rolling or recreate", step.ID)
+			if step.Strategy != "rolling" && step.Strategy != "recreate" && step.Strategy != "handoff" {
+				return fmt.Errorf("step %q strategy must be rolling, recreate, or handoff", step.ID)
 			}
-			if step.Action != "rolling" && step.Action != "recreate" && step.Action != "retain" {
-				return fmt.Errorf("step %q action must be rolling, recreate, or retain", step.ID)
+			if step.Action != "rolling" && step.Action != "recreate" && step.Action != "handoff" && step.Action != "retain" {
+				return fmt.Errorf("step %q action must be rolling, recreate, handoff, or retain", step.ID)
 			}
 			if step.Action != "retain" && step.Action != step.Strategy {
 				return fmt.Errorf("step %q action must match its configured strategy unless retained", step.ID)

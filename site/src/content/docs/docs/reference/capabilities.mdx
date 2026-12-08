@@ -37,6 +37,9 @@ This page is the reconciliation. Three states:
   traffic drain, verification, versioned releases, retention, rollback. With
   the managed proxy, a roll retires a replica only after its replacement is
   published, and stops it only after the proxy has dropped it.
+- [Handoff](/docs/concepts/generated-compose#handoff-for-a-singleton-workload)
+  keeps a single-replica application routable while transferring its singleton
+  role after predecessor removal.
 - Locks, fencing, append-only journals, resume, abort, migration gates, status,
   audit, SOPS secrets, supporting services, proxy operations, notifications.
 - GitHub deployments for deploy, rollback, resume and abort, reported from

@@ -241,6 +241,9 @@ func scalarNumberString(value any) (string, bool) {
 // the edge, because an edge blip must not fail a healthy release. URL
 // checks go through the edge from the runner and are advisory territory.
 func (e *Engine) Verify(ctx context.Context) error {
+	if err := e.verifyHandoffWorkloads(ctx); err != nil {
+		return err
+	}
 	for _, chk := range e.Spec.Checks.All() {
 		if chk.MigrationRevisions != nil {
 			assertion := chk.MigrationRevisions

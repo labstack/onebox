@@ -211,7 +211,7 @@ func (e *Engine) exactReleaseContainerIDs(ctx context.Context, releaseID string)
 func (e *Engine) removeInterruptedNonServing(ctx context.Context, interruptedID string, previous *Engine) error {
 	result, err := e.T.Run(ctx, "docker ps -a --filter label=onebox.app="+q(e.Spec.Name)+
 		" --filter label=onebox.release="+q(interruptedID)+
-		" --format "+q(`{{.ID}}|{{.Label "com.docker.compose.service"}}|{{.Names}}|{{.State}}`))
+		" --format "+q(`{{.ID}}|{{.Label "com.docker.compose.service"}}|{{.Names}}|{{.State}}|{{.Label "onebox.handoff"}}`))
 	if err != nil {
 		return err
 	}
@@ -219,19 +219,20 @@ func (e *Engine) removeInterruptedNonServing(ctx context.Context, interruptedID 
 		return fmt.Errorf("list interrupted-release containers failed (exit %d): %s", result.ExitCode, strings.TrimSpace(result.Stderr))
 	}
 	var remove []string
+	var handoff []string
 	for _, line := range strings.Split(strings.TrimSpace(result.Stdout), "\n") {
 		if line == "" {
 			continue
 		}
 		fields := strings.Split(line, "|")
-		if len(fields) != 4 {
+		if len(fields) != 4 && len(fields) != 5 {
 			return fmt.Errorf("invalid interrupted-release container record %q", line)
 		}
 		if !validID.MatchString(fields[0]) {
 			return fmt.Errorf("suspicious container id %q from docker ps — refusing to reuse in a command", fields[0])
 		}
 		if previous != nil && fields[3] == "running" {
-			if role, ok := previous.Spec.Workloads[fields[1]]; ok && role.Mode() == "rolling" {
+			if role, ok := previous.Spec.Workloads[fields[1]]; ok && role.UsesRollingReplacement() {
 				if fields[2] == e.names().TransientContainer(fields[1]) {
 					occupied, err := e.T.Run(ctx, "docker ps -a --format '{{.Names}}'")
 					if err != nil {
@@ -255,7 +256,16 @@ func (e *Engine) removeInterruptedNonServing(ctx context.Context, interruptedID 
 				continue
 			}
 		}
-		remove = append(remove, fields[0])
+		if len(fields) == 5 && fields[4] == "true" {
+			handoff = append(handoff, fields[0])
+		} else {
+			remove = append(remove, fields[0])
+		}
+	}
+	for _, id := range handoff {
+		if err := e.stopHandoffContainer(ctx, id); err != nil {
+			return err
+		}
 	}
 	for _, id := range remove {
 		command := "if docker inspect " + id + " >/dev/null 2>&1; then docker rm -f " + id + "; fi"
@@ -287,7 +297,7 @@ func (e *Engine) undrainPredecessorReplicas(ctx context.Context, previous *Engin
 		if len(fields) != 2 || !validID.MatchString(fields[0]) {
 			return fmt.Errorf("invalid predecessor container record %q", line)
 		}
-		if role, ok := previous.Spec.Workloads[fields[1]]; ok && role.Mode() == "rolling" {
+		if role, ok := previous.Spec.Workloads[fields[1]]; ok && role.UsesRollingReplacement() {
 			ids = append(ids, fields[0])
 		}
 	}
@@ -340,6 +350,11 @@ func (e *Engine) restoreReleaseRoles(ctx context.Context, previous *Engine, prev
 	}
 	for _, roleName := range previous.Spec.ReleaseOrder() {
 		role := previous.Spec.Workloads[roleName]
+		if role.Mode() == "rolling" {
+			if err := previous.retireHandoffsBeforeLegacyStart(ctx, roleName); err != nil {
+				return fmt.Errorf("restore %s: %w", roleName, err)
+			}
+		}
 		interruptedOwned := false
 		for _, container := range observed[roleName] {
 			if container.release == interruptedID {
@@ -347,7 +362,7 @@ func (e *Engine) restoreReleaseRoles(ctx context.Context, previous *Engine, prev
 				break
 			}
 		}
-		if !interruptedOwned && retainableWorkload(observed[roleName], revisions[roleName], role.Count()) {
+		if !interruptedOwned && (role.Mode() != "handoff" || observedActiveHandoff(observed[roleName])) && retainableWorkload(observed[roleName], revisions[roleName], role.Count()) {
 			previous.logf("restore %s: already at target workload revision", roleName)
 			continue
 		}
@@ -362,7 +377,7 @@ func (e *Engine) restoreReleaseRoles(ctx context.Context, previous *Engine, prev
 		}
 		step := previous.ui.Step(roleName+" "+role.Mode(), true)
 		var err error
-		if role.Mode() == "rolling" {
+		if role.UsesRollingReplacement() {
 			err = previous.RollRole(ctx, roleName, composePath)
 		} else {
 			err = previous.RecreateRole(ctx, roleName, composePath)

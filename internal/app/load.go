@@ -438,10 +438,30 @@ func crossFieldRules(p *Spec) error {
 				"an http health check needs a port: workload %q declares no port, no route and no published port, "+
 					"so there is nothing to probe. Name one as health.port", name)
 		}
-		if w.Strategy == "rolling" && w.Health == nil {
+		if w.UsesRollingReplacement() && w.Health == nil {
 			return errf("strategy_ungated", path+".strategy", "",
-				"workload %q asks for a rolling release but declares no health check, so nothing says when the "+
-					"newcomer is ready to take traffic. Declare health:, or use strategy: recreate", name)
+				"workload %q asks for strategy %s but declares no health check, so nothing says when the "+
+					"newcomer is ready to take traffic. Declare health:, or use strategy: recreate", name, w.Mode())
+		}
+		if w.Mode() == "handoff" {
+			if w.Role != RoleApplication || w.Count() != 1 || w.Compose != "" || !p.Proxy.Managed || len(w.NormalisedRoutes()) == 0 {
+				return errf("project_invalid", path+".strategy", "ob validate",
+					"handoff requires an application workload with one replica, an image or build, and a managed proxy route")
+			}
+			if _, execList := w.Health.Exec.([]any); execList {
+				return errf("project_invalid", path+".health.exec", "ob validate",
+					"handoff requires a probe with a drain guard; use a shell-form exec or an HTTP or TCP probe")
+			}
+			if _, exists := w.Env["ONEBOX_ROLE"]; exists {
+				return errf("project_invalid", path+".env.ONEBOX_ROLE", "ob validate", "ONEBOX_ROLE is reserved for handoff")
+			}
+			for i, volume := range w.Volumes {
+				mount := filepath.Clean(volume.Path)
+				if mount == "/" || mount == HandoffDirectory || strings.HasPrefix(HandoffDirectory, mount+"/") || strings.HasPrefix(mount, HandoffDirectory+"/") {
+					return errf("project_invalid", indexed(path+".volumes", i)+".path", "ob validate",
+						"handoff reserves the container directory %s", HandoffDirectory)
+				}
+			}
 		}
 		// Keyed on the authored block, not on HoldsDurableData: inferring
 		// durability must not tighten a refusal against a project that already

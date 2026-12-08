@@ -156,6 +156,12 @@ func (s *Service) PlanDeploy(ctx context.Context, _ PlanDeployRequest) (DeployPl
 		}
 		if diff == "" || engine.OnlyReleaseLabelsChanged(liveRedacted, string(renderedRedacted)) {
 			noOp = livePayloadDigest == payloadDigest
+			for name, workload := range lp.resolved.Workloads {
+				if workload.Mode() == "handoff" && !hostState.ActiveHandoffs[name] {
+					noOp = false
+					break
+				}
+			}
 		}
 	}
 	configDigest := engine.HashBytes(lp.configBytes)

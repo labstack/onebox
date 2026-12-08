@@ -506,9 +506,9 @@ func validateWorkload(w Workload, path string) error {
 			return err
 		}
 	}
-	if len(w.PublishedPorts) > 0 && w.Mode() == "rolling" {
+	if len(w.PublishedPorts) > 0 && w.UsesRollingReplacement() {
 		return errf("project_invalid", path+".ports", "",
-			"rolling workloads cannot publish fixed host ports because the serving and replacement replicas must coexist; remove ports or set strategy to recreate")
+			"rolling and handoff workloads cannot publish fixed host ports because the serving and replacement replicas must coexist; remove ports or set strategy to recreate")
 	}
 	if w.Persistence != nil {
 		if err := checkEnum(path+".persistence.mode", w.Persistence.Mode, ePersistence); err != nil {

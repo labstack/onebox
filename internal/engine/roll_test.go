@@ -50,10 +50,8 @@ func replicaFakeWithStopped(desired int, oldIDs []string, oldNames map[string]st
 			if strings.Contains(c, "--scale web=") {
 				scale++
 			}
-			if i := strings.Index(c, "docker rm -f "); i >= 0 {
-				removed[strings.Fields(c[i+len("docker rm -f "):])[0]] = true
-			} else if i := strings.Index(c, "docker rm "); i >= 0 {
-				removed[strings.Fields(c[i+len("docker rm "):])[0]] = true
+			if i := strings.Index(c, "docker rm "); i >= 0 {
+				removed[lastField(c[i:])] = true
 			}
 			if i := strings.Index(c, "docker exec "); i >= 0 && strings.Contains(c, "touch") {
 				drained[strings.Fields(c[i+len("docker exec "):])[0]] = true

@@ -134,8 +134,9 @@ func (e *Engine) rollRoleForRelease(ctx context.Context, roleName, remoteCompose
 	svc := roleName
 	cc := e.composeCmdForProject(remoteComposePath, remoteProjectDir)
 	desired := role.Count()
+	handoff := role.Mode() == "handoff"
 	within, pollEvery := role.ReadyTiming()
-	update, stop := e.ui.Progress(roleName+" rolling", desired)
+	update, stop := e.ui.Progress(roleName+" "+role.Mode(), desired)
 	defer stop()
 
 	pulled := false
@@ -149,6 +150,9 @@ func (e *Engine) rollRoleForRelease(ctx context.Context, roleName, remoteCompose
 		cur, err := e.containerIDs(ctx, svc)
 		if err != nil {
 			return err
+		}
+		if handoff && len(news) > 1 {
+			return fmt.Errorf("role %s: found multiple handoff candidates; cannot establish a single holder", roleName)
 		}
 		olds := subtract(cur, news)
 		// A running newcomer alone is not a completed replacement: its old
@@ -202,7 +206,7 @@ func (e *Engine) rollRoleForRelease(ctx context.Context, roleName, remoteCompose
 			for _, id := range stopped {
 				e.logf("%s: removing stopped replica %s (compose counts it toward --scale)",
 					roleName, id[:min(12, len(id))])
-				if err := e.mutateChecked(ctx, "remove stopped replica "+id, "docker rm -f "+id); err != nil {
+				if err := e.removeRollContainer(ctx, "remove stopped replica "+id, id, rollRemoval{force: true, pruneRoleVolume: handoff}); err != nil {
 					return err
 				}
 			}
@@ -237,13 +241,19 @@ func (e *Engine) rollRoleForRelease(ctx context.Context, roleName, remoteCompose
 			update(completed, fmt.Sprintf("replica %d healthcheck", len(news)+1))
 			if err := e.waitHealth(ctx, newID, "healthy", within, pollEvery); err != nil {
 				e.logf("join failed for %s — removing new container, existing keep serving", roleName)
-				cleanupErr := e.mutateChecked(ctx, "remove unhealthy newcomer "+newID, "docker rm -f "+newID)
+				cleanupErr := e.removeRollContainer(ctx, "remove unhealthy newcomer "+newID, newID, rollRemoval{force: true, pruneRoleVolume: handoff})
 				return errors.Join(fmt.Errorf("role %s: new container never became healthy: %w", roleName, err), cleanupErr)
+			}
+			if handoff {
+				if err := e.prepareHandoff(ctx, newID); err != nil {
+					cleanupErr := e.removeRollContainer(ctx, "remove unprepared newcomer "+newID, newID, rollRemoval{force: true, pruneRoleVolume: handoff})
+					return errors.Join(fmt.Errorf("role %s: %w", roleName, err), cleanupErr)
+				}
 			}
 			if e.routeGated(role) {
 				if err := e.awaitRouting(ctx, roleName, role, newID, true, pollEvery); err != nil {
 					e.logf("join failed for %s — removing new container, existing keep serving", roleName)
-					cleanupErr := e.mutateChecked(ctx, "remove unrouted newcomer "+newID, "docker rm -f "+newID)
+					cleanupErr := e.removeRollContainer(ctx, "remove unrouted newcomer "+newID, newID, rollRemoval{force: true, pruneRoleVolume: handoff})
 					return errors.Join(fmt.Errorf("role %s: %w", roleName, err), cleanupErr)
 				}
 			}
@@ -270,6 +280,11 @@ func (e *Engine) rollRoleForRelease(ctx context.Context, roleName, remoteCompose
 	if err := e.reslot(ctx, svc, releaseID, generation, desired); err != nil {
 		return err
 	}
+	if handoff {
+		if err := e.activateHandoff(ctx, svc, releaseID, generation); err != nil {
+			return err
+		}
+	}
 	update(desired, "replicas converged")
 	return nil
 }
@@ -279,6 +294,11 @@ func (e *Engine) admitNewcomers(ctx context.Context, workload string, role app.W
 	for _, id := range ids {
 		if err := e.waitHealth(ctx, id, "healthy", within, pollEvery); err != nil {
 			return err
+		}
+		if role.Mode() == "handoff" {
+			if err := e.prepareHandoff(ctx, id); err != nil {
+				return err
+			}
 		}
 		if e.routeGated(role) {
 			if err := e.awaitRouting(ctx, workload, role, id, true, pollEvery); err != nil {
@@ -305,6 +325,13 @@ func (e *Engine) retireContainer(ctx context.Context, workload string, role app.
 		return err
 	}
 	if !guarded {
+		if role.Mode() == "handoff" && e.routeGated(role) {
+			// A legacy image might lack a drain guard. In that case we can
+			// retire it safely once the proxy already excludes it.
+			if err := e.awaitRouting(ctx, workload, role, id, false, pollEvery); err != nil {
+				return fmt.Errorf("handoff %s: predecessor cannot be drain-guarded: %w", workload, err)
+			}
+		}
 		e.logf("%s: health check cannot be drain-guarded (no shell in the image); "+
 			"relying on the converge buffer alone", id[:min(12, len(id))])
 		e.sleepBusy("converge (proxy drops the container)", e.Opts.ConvergeBuffer)
@@ -356,7 +383,32 @@ func (e *Engine) stopAndRemove(ctx context.Context, role app.Workload, id string
 	} else if res.ExitCode != 0 {
 		return fmt.Errorf("stop %s: %s", id, res.Stderr)
 	}
-	return e.mutateChecked(ctx, "remove container "+id, "docker rm "+id)
+	return e.removeRollContainer(ctx, "remove container "+id, id, rollRemoval{pruneRoleVolume: role.Mode() == "handoff"})
+}
+
+type rollRemoval struct {
+	force           bool
+	pruneRoleVolume bool
+}
+
+func (e *Engine) removeRollContainer(ctx context.Context, action, id string, removal rollRemoval) error {
+	var roleVolume string
+	if removal.pruneRoleVolume {
+		roleVolume = e.handoffVolume(ctx, id)
+	}
+	cmd := "docker rm"
+	if removal.force {
+		cmd += " -f"
+	}
+	if err := e.mutateChecked(ctx, action, cmd+" "+id); err != nil {
+		return err
+	}
+	if roleVolume != "" {
+		if err := e.mutateChecked(ctx, "remove handoff role volume", "docker volume rm "+roleVolume); err != nil {
+			e.warnf("%s: %v", id, err)
+		}
+	}
+	return nil
 }
 
 // bakedHealthcheck is the healthcheck a running container was CREATED with,

@@ -68,10 +68,11 @@ type StatusOrphan struct {
 
 // StatusContainer contains only non-secret Docker status facts.
 type StatusContainer struct {
-	ID       string `json:"id"`
-	Release  string `json:"release,omitempty"`
-	Revision string `json:"revision,omitempty"`
-	Health   string `json:"health"`
+	ID          string `json:"id"`
+	Release     string `json:"release,omitempty"`
+	Revision    string `json:"revision,omitempty"`
+	Health      string `json:"health"`
+	HandoffRole string `json:"handoff_role,omitempty"`
 }
 
 // StatusIncomplete is the resumable portion of an unfinished deployment.
@@ -341,6 +342,9 @@ func makeStatusRole(name string, role app.Workload, raw []svcContainer, recorded
 	if len(status.Containers) != status.DesiredReplicas {
 		status.Issues = append(status.Issues, fmt.Sprintf("replica count is %d; want %d", len(status.Containers), status.DesiredReplicas))
 	}
+	if role.Mode() == "handoff" && !observedActiveHandoff(raw) {
+		status.Issues = append(status.Issues, "no single healthy active handoff container confirmed")
+	}
 	for _, container := range status.Containers {
 		if releaseComplete {
 			switch {
@@ -381,10 +385,11 @@ func makeStatusContainers(raw []svcContainer) []StatusContainer {
 	containers := make([]StatusContainer, 0, len(raw))
 	for _, container := range raw {
 		containers = append(containers, StatusContainer{
-			ID:       container.id,
-			Release:  container.release,
-			Revision: container.revision,
-			Health:   container.health,
+			ID:          container.id,
+			Release:     container.release,
+			Revision:    container.revision,
+			Health:      container.health,
+			HandoffRole: container.handoffRole,
 		})
 	}
 	sort.Slice(containers, func(i, j int) bool { return containers[i].ID < containers[j].ID })

@@ -122,7 +122,14 @@ func (e *Engine) Status(ctx context.Context) error {
 				state += e.ui.Warn(" (" + c.health + ")")
 				diverged = true
 			}
+			if c.handoffRole != "" {
+				state += " (handoff: " + c.handoffRole + ")"
+			}
 			e.ui.Println(fmt.Sprintf(row, roleName, role.Mode(), actual, c.health, state))
+		}
+		if role.Mode() == "handoff" && !observedActiveHandoff(cs) {
+			diverged = true
+			e.ui.Println(fmt.Sprintf(row, roleName, role.Mode(), "-", "-", e.ui.Warn("NO SINGLE HEALTHY ACTIVE CONTAINER ⚠")))
 		}
 		// Running fewer replicas than the project declares is the shortfall a
 		// human reads this to find. Counting only the containers that exist

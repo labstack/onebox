@@ -131,6 +131,8 @@ func happyFake() *transport.Fake {
 			return fs[len(fs)-1]
 		}
 		switch {
+		case strings.Contains(cmd, "label=onebox.handoff=true"):
+			return transport.Result{}, true
 		case strings.Contains(cmd, "docker ps -a --filter label=onebox.app=") && strings.Contains(cmd, "label=onebox.release="):
 			if !interruptedOldGone {
 				return transport.Result{Stdout: "OLD1|web|sample-web-1|running"}, true
